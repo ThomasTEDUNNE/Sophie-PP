@@ -36,3 +36,5 @@ Tests Node sur extraction, prompt, validation JSON, classement, alertes, choix d
 
 ## Interface Glass 0.2.0
 Navigation latérale rétractable, importation, vérification, appréciations, configuration IA avec prompt modifiable et fusion PDF. La seule préférence persistée est l'état du menu latéral. Les clés et bulletins restent en mémoire, hors envoi IA explicitement autorisé.
+
+Déploiement Cloudflare Pages : commande `npm run build`, sortie `dist`, branche `main`.
