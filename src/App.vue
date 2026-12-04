@@ -4,6 +4,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { PROVIDERS, autoConnect, analyze } from './personalAI.js';
 import { DEFAULT_PROMPT, resolveStoredPrompt } from './core.js';
+import { retryUnavailable } from './retry.js';
 
 // --- CONFIGURATION PAR DÉFAUT DU PROMPT ---
 const defaultInstructions = DEFAULT_PROMPT;
@@ -78,7 +79,7 @@ onMounted(() => {
   window.addEventListener('offline',refreshNetwork);
 });
 onBeforeUnmount(() => {
-  clearTimeout(toastTimer);connectController?.abort();
+  clearTimeout(toastTimer);connectController?.abort();analysisController?.abort();
   window.removeEventListener('beforeinstallprompt',captureInstall);
   window.removeEventListener('appinstalled',markInstalled);
   window.removeEventListener('online',refreshNetwork);
@@ -93,6 +94,16 @@ const showExtractedData = ref(false); // Contrôle l'affichage du tableau de vé
 const analysisResult = ref(null);
 const customAppreciation = ref('');
 const loading = ref(false);
+const analysisProgress = ref(null);
+const analysisFailure = ref('');
+let analysisController;
+watch(parsedData, () => { if (!loading.value) { analysisProgress.value=null; analysisFailure.value=''; } }, {deep:true});
+watch(rawText, () => { if (!loading.value) { analysisProgress.value=null; analysisFailure.value=''; } });
+const analysisButtonLabel = computed(() => {
+  if (!loading.value) return analysisFailure.value ? 'Relancer l’analyse IA' : 'Lancer l’analyse IA';
+  const p = analysisProgress.value;
+  return p?.phase === 'waiting' ? 'Relance dans '+p.remaining+' s…' : 'Analyse '+(p?.attempt || 1)+'/3…';
+});
 
 // États pour le Mode Manuel
 const isManualMode = ref(false);
@@ -383,23 +394,36 @@ const extractDataWithMemory = () => {
 
 // --- LOGIQUE 2 : APPEL API GEMINI ---
 const runGeminiAnalysis = async () => {
-  if (loading.value || isFetchingModels.value || !parsedData.value.length) return;
+  if (loading.value || isFetchingModels.value || !parsedData.value.length || offline.value) return;
   if (!apiKey.value.trim()) { alert('Veuillez renseigner votre clé API.'); return; }
   if (!selectedModel.value) await loadModels();
-  if (!selectedModel.value) return;
+  if (!selectedModel.value || loading.value || offline.value) return;
   loading.value = true;
+  analysisFailure.value = '';
+  analysisProgress.value = null;
+  const controller = new AbortController();
+  analysisController = controller;
   try {
     const data = parsedData.value.map(item => ({matiere:item.matiere,appreciation:item.appreciation,isSpecialite:!!item.isSpecialite}));
-    analysisResult.value = await analyze({provider:provider.value,key:apiKey.value.trim(),model:selectedModel.value},data,typeAnalyse.value,customInstructions.value);
+    const config = {provider:provider.value,key:apiKey.value.trim(),model:selectedModel.value};
+    const mode = typeAnalyse.value, prompt = customInstructions.value;
+    analysisResult.value = await retryUnavailable(
+      () => analyze(config,data,mode,prompt,controller.signal),
+      {signal:controller.signal,onProgress: progress => { analysisProgress.value = progress; }}
+    );
     updateAppreciationText();
     showExtractedData.value = false;
   } catch (error) {
-    if (error?.status === 503) {
-      alert("Le service IA est temporairement indisponible (erreur 503).\n\nVos données sont conservées. Patientez quelques instants, puis cliquez de nouveau sur « Lancer l’analyse IA ».");
-    } else {
-      alert("Erreur d'analyse : " + error.message);
+    if (!controller.signal.aborted) {
+      if (error?.status === 503) {
+        analysisFailure.value = 'Le service IA reste temporairement indisponible après trois tentatives. Vos données sont conservées. Patientez quelques instants, puis cliquez de nouveau sur « Relancer l’analyse IA ».';
+      } else {
+        analysisFailure.value = 'Erreur d’analyse : ' + error.message;
+      }
     }
   } finally {
+    analysisProgress.value = null;
+    analysisController = undefined;
     loading.value = false;
   }
 };
@@ -617,7 +641,7 @@ const resetAll = () => {
   <div class="app-container">
     <header class="app-banner">
       <img src="/sophie-logo.svg" alt="Logo SOPHIE" class="app-logo" />
-      <div class="banner-copy"><h1>SOPHIE PP</h1><p>Système Optimisé Pour Harmoniser les Interactions Éducatives</p></div><div class="banner-meta"><span>PROFESSEUR PRINCIPAL · V0.3.5</span><nav class="banner-links" aria-label="Aide et installation"><button v-if="!installed" @click="installApp" class="banner-install">Installer</button><a href="https://drive.google.com/file/d/1XOz-qY7tRsDpbQAs8dUwY10certqZkrK/view?usp=sharing" target="_blank" rel="noopener noreferrer">Guide d’utilisation</a><a href="mailto:thomas.te-dunne@ac-poitiers.fr">Assistance</a></nav></div>
+      <div class="banner-copy"><h1>SOPHIE PP</h1><p>Système Optimisé Pour Harmoniser les Interactions Éducatives</p></div><div class="banner-meta"><span>PROFESSEUR PRINCIPAL · V0.3.6</span><nav class="banner-links" aria-label="Aide et installation"><button v-if="!installed" @click="installApp" class="banner-install">Installer</button><a href="https://drive.google.com/file/d/1XOz-qY7tRsDpbQAs8dUwY10certqZkrK/view?usp=sharing" target="_blank" rel="noopener noreferrer">Guide d’utilisation</a><a href="mailto:thomas.te-dunne@ac-poitiers.fr">Assistance</a></nav></div>
     </header>
     <div v-if="offline" class="offline-notice" role="status">Mode hors connexion : la découpe et les outils locaux restent disponibles. La connexion IA nécessite Internet.</div>
     <Transition name="connection-toast"><div v-if="connectionToast" class="connected-toast" role="status"><span class="connection-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span><div><strong>IA connectée</strong><small>Configuration terminée</small></div><button @click="connectionToast=false" type="button" aria-label="Fermer la notification">×</button></div></Transition>
@@ -799,9 +823,21 @@ const resetAll = () => {
             </div>
             <button @click="runGeminiAnalysis" :disabled="loading || isFetchingModels || !apiKey.trim() || offline" class="btn-primary analyze-action">
               <span v-if="loading" class="spinner"></span>
-              {{ loading ? 'Analyse en cours…' : 'Lancer l’analyse IA' }}
+              {{ analysisButtonLabel }}
               <svg v-if="!loading" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
             </button>
+          </div>
+          <div v-if="analysisProgress" class="analysis-feedback" :class="{ 'retry-waiting': analysisProgress.phase === 'waiting' }" role="status" aria-live="polite">
+            <div class="feedback-heading">
+              <span class="feedback-spinner" aria-hidden="true"></span>
+              <div><strong>{{ analysisProgress.phase === 'waiting' ? 'Service IA temporairement indisponible' : (analysisProgress.attempt > 1 ? 'Nouvelle tentative d’analyse' : 'Analyse du bulletin en cours') }}</strong>
+              <p>{{ analysisProgress.phase === 'waiting' ? 'Relance automatique dans '+analysisProgress.remaining+' s. Vos données sont conservées.' : 'Le modèle sélectionné analyse les appréciations.' }}</p></div>
+              <span class="attempt-label">Tentative {{ analysisProgress.attempt }}/3</span>
+            </div>
+            <div class="attempt-track" aria-hidden="true"><span v-for="n in 3" :key="n" :class="{ 'attempt-complete': n < analysisProgress.attempt, 'attempt-current': n === analysisProgress.attempt }"></span></div>
+          </div>
+          <div v-else-if="analysisFailure" class="analysis-feedback analysis-failure" role="alert">
+            <strong>Analyse non terminée</strong><p>{{ analysisFailure }}</p>
           </div>
         </section>
 
@@ -1055,6 +1091,13 @@ textarea{line-height:1.55}.sidebar textarea{font-family:inherit!important}.sideb
 .config-body .numbered-label{display:flex;align-items:center;gap:7px;margin:12px 0 7px}.step-number{display:inline-grid;place-items:center;flex:none;width:20px;height:20px;border-radius:50%;background:#dcebef;color:#176275;font-size:.71rem;font-weight:750}.step-on-dark{background:#ffffff24;color:#fff;border:1px solid #ffffff44}.key-links{display:flex;justify-content:space-between;align-items:center;gap:6px;margin:5px 0 11px}.key-links .provider-link{margin:0;font-size:.76rem}.key-links button{flex:none}.connect-action{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:43px;letter-spacing:-.01em}.connect-action .spinner{margin-left:auto}.advanced-model{margin-top:13px;border-top:1px solid #cbdce3;padding-top:10px;color:#52717e;font-size:.75rem;line-height:1.5}.advanced-model summary{cursor:pointer;font-weight:650}.advanced-model p{margin:8px 0 5px}.advanced-model select{margin-bottom:4px}.connection-success,.connected-toast{display:flex;align-items:center;gap:10px;color:#245d49;background:linear-gradient(135deg,#e1f3e8ec,#f7fcf8df);border:1px solid #c2e3cf;box-shadow:0 5px 15px #235e4910,inset 0 1px 0 #fff;border-radius:12px;padding:10px}.connection-success{margin-top:12px}.connection-check{width:29px;height:29px;flex:none;display:grid;place-items:center;background:#d1eadb;border-radius:50%;color:#277654}.connection-check svg{width:18px;height:18px}.connection-success strong,.connected-toast strong{display:block;font-size:.83rem}.connection-success small,.connected-toast small{display:block;font-size:.72rem;color:#507c67;margin-top:3px}.connected-toast{position:fixed;z-index:80;right:24px;bottom:24px;max-width:calc(100vw - 32px);padding:13px 15px;backdrop-filter:blur(20px);box-shadow:0 10px 32px #235e492b}.connected-toast button{margin-left:7px;border:0;background:transparent;color:#507c67;padding:5px;font-size:1.1rem}.connection-toast-enter-active,.connection-toast-leave-active{transition:opacity .2s,transform .2s}.connection-toast-enter-from,.connection-toast-leave-to{opacity:0;transform:translateY(8px)}
 .offline-notice{margin:0 0 14px;padding:10px 14px;border:1px solid #ffffffdf;border-radius:12px;background:#fff3d8d0;color:#7a5a29;font-size:.82rem}.install-dialog{width:min(440px,calc(100% - 32px));padding:24px;border:1px solid white;border-radius:20px;background:#f4f9fa;color:#20313e;box-shadow:0 18px 60px #203d5045}.install-dialog::backdrop{background:#203d5050;backdrop-filter:blur(5px)}.install-dialog p{font-size:.9rem;line-height:1.6}.install-dialog button{float:right}
 @media(max-width:780px){.config-toggle{right:10px;top:8px;width:30px;height:30px}.config-toggle svg{transform:rotate(90deg)}.banner-links{justify-content:flex-start;gap:10px}.connected-toast{bottom:16px;right:16px}}
+
+/* PP 0.3.6 : retour visible de l'analyse et des relances 503. */
+.analysis-feedback{margin-top:12px;padding:13px 15px;border-radius:13px;background:linear-gradient(145deg,#e1edf0db,#ffffff9c);border:1px solid #ffffffeb;box-shadow:0 4px 14px #203d5010,inset 0 1px 0 white;color:#315b69;font-size:.84rem;line-height:1.5}
+.feedback-heading{display:flex;align-items:center;gap:12px}.feedback-heading>div{flex:1;min-width:0}.analysis-feedback strong{display:block;font-weight:650;font-size:.86rem}.analysis-feedback p{margin:3px 0 0;font-size:.79rem;line-height:1.5}.feedback-spinner{flex:none;width:19px;height:19px;border:2px solid #17627533;border-top-color:#176275;border-radius:50%;animation:spin .85s linear infinite}.attempt-label{flex:none;font-size:.75rem;font-weight:650;white-space:nowrap}.attempt-track{display:flex;gap:5px;margin-top:11px}.attempt-track span{height:4px;flex:1;border-radius:4px;background:#a9bec830}.attempt-track .attempt-complete{background:#17627577}.attempt-track .attempt-current{background:#176275}
+.retry-waiting{background:linear-gradient(145deg,#fff1d9e8,#fff9eed0);border-color:#e8d4af;color:#775923}.retry-waiting .feedback-spinner{border-color:#b28b4533;border-top-color:#a17b36}.retry-waiting .attempt-track .attempt-current{background:#b18a48}.analysis-failure{background:linear-gradient(145deg,#fff2e1,#fff9f3);border-color:#e9d3b6;color:#815b37}
+@media(max-width:520px){.feedback-heading{flex-wrap:wrap;gap:8px}.attempt-label{margin-left:31px}}
+@media(prefers-reduced-motion:reduce){.feedback-spinner{animation:none}}
 </style>
 <style>
 html{min-height:100%;scrollbar-gutter:stable}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 5% 0%,#a9c5cc9c,transparent 58%),radial-gradient(ellipse at 96% 12%,#b5c3d6a0,transparent 56%),radial-gradient(ellipse at 70% 95%,#c9e0de8c,transparent 62%),#edf2f5;background-attachment:fixed}*{box-sizing:border-box}
