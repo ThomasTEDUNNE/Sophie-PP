@@ -1,4 +1,4 @@
-# SOPHIE PP — version web 0.1.0
+# SOPHIE PP — version web 0.2.0
 
 Migration de `legacy/PP.py` (Streamlit) vers une application web statique Vite/JavaScript. Le fichier Python original est conservé sans modification. Aucun serveur Python requis.
 
@@ -33,3 +33,6 @@ L'extraction par longueur et ponctuation reste heuristique. Vérifiez et corrige
 ## État de vérification
 
 Tests Node sur extraction, prompt, validation JSON, classement, alertes, choix de modèle, tri et appels API simulés. L'installation des dépendances npm a échoué dans l'environnement de création (DNS inaccessible) : build Vite, PDF réels et essais navigateur/API restent à valider après installation. Pas de service worker à ce stade. Ne pas utiliser de données réelles avant recette et validation institutionnelle.
+
+## Interface Glass 0.2.0
+Navigation latérale rétractable, importation, vérification, appréciations, configuration IA avec prompt modifiable et fusion PDF. La seule préférence persistée est l'état du menu latéral. Les clés et bulletins restent en mémoire, hors envoi IA explicitement autorisé.
