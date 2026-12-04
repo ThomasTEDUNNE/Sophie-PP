@@ -3,15 +3,10 @@ import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { PROVIDERS, autoConnect, analyze } from './personalAI.js';
+import { DEFAULT_PROMPT, resolveStoredPrompt } from './core.js';
 
 // --- CONFIGURATION PAR DÉFAUT DU PROMPT ---
-const defaultInstructions = `1. [CONSIGNE_MODE]
-2. Ne citez JAMAIS le nom des matières, globalisez le propos. Ne mettez AUCUN chiffre.
-3. Produisez DEUX appréciations générales :
-   - "appreciation_detaillee" : Constat de la période, puis Attitude/Investissement, puis un Conseil.
-   - "appreciation_synthetique" : Très courte, 1 ou 2 phrases maximum, allant à l'essentiel.
-
-Extrayez également les matières (en minuscules) où sont mentionnés spécifiquement : des bavardages, un problème de comportement, un manque de travail, des encouragements ou des félicitations.`;
+const defaultInstructions = DEFAULT_PROMPT;
 
 const rawText = ref('');
 // Préférence d'affichage uniquement : aucun bulletin ni clé n'est stocké.
@@ -36,7 +31,9 @@ const aiError = ref(false);
 const aiProvider = computed(() => PROVIDERS.find(p => p.id === provider.value));
 const customInstructions = ref(defaultInstructions);
 try {
-  customInstructions.value = localStorage.getItem('gemini_prompt') || defaultInstructions;
+  const storedPrompt = localStorage.getItem('gemini_prompt');
+  customInstructions.value = resolveStoredPrompt(storedPrompt);
+  if (storedPrompt !== null && storedPrompt !== customInstructions.value) localStorage.setItem('gemini_prompt', customInstructions.value);
   localStorage.removeItem('gemini_api_key');
   localStorage.removeItem('gemini_selected_model');
 } catch {}
@@ -616,7 +613,7 @@ const resetAll = () => {
   <div class="app-container">
     <header class="app-banner">
       <img src="/sophie-logo.svg" alt="Logo SOPHIE" class="app-logo" />
-      <div class="banner-copy"><h1>SOPHIE PP</h1><p>Système Optimisé Pour Harmoniser les Interactions Éducatives</p></div><div class="banner-meta"><span>PROFESSEUR PRINCIPAL · V0.3.3</span><nav class="banner-links" aria-label="Aide et installation"><button v-if="!installed" @click="installApp" class="banner-install">Installer</button><a href="https://drive.google.com/file/d/1XOz-qY7tRsDpbQAs8dUwY10certqZkrK/view?usp=sharing" target="_blank" rel="noopener noreferrer">Guide d’utilisation</a><a href="mailto:thomas.te-dunne@ac-poitiers.fr">Assistance</a></nav></div>
+      <div class="banner-copy"><h1>SOPHIE PP</h1><p>Système Optimisé Pour Harmoniser les Interactions Éducatives</p></div><div class="banner-meta"><span>PROFESSEUR PRINCIPAL · V0.3.4</span><nav class="banner-links" aria-label="Aide et installation"><button v-if="!installed" @click="installApp" class="banner-install">Installer</button><a href="https://drive.google.com/file/d/1XOz-qY7tRsDpbQAs8dUwY10certqZkrK/view?usp=sharing" target="_blank" rel="noopener noreferrer">Guide d’utilisation</a><a href="mailto:thomas.te-dunne@ac-poitiers.fr">Assistance</a></nav></div>
     </header>
     <div v-if="offline" class="offline-notice" role="status">Mode hors connexion : la découpe et les outils locaux restent disponibles. La connexion IA nécessite Internet.</div>
     <Transition name="connection-toast"><div v-if="connectionToast" class="connected-toast" role="status"><span class="connection-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span><div><strong>IA connectée</strong><small>Configuration terminée</small></div><button @click="connectionToast=false" type="button" aria-label="Fermer la notification">×</button></div></Transition>
