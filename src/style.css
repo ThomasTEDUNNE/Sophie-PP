@@ -43,3 +43,12 @@ body{background:radial-gradient(ellipse at 5% 0%,#a9c5cc9c,transparent 58%),radi
 .sophie-sidebar{background:linear-gradient(150deg,#ffffffcf,#d7e5ea80);border:1px solid #fffffff0;box-shadow:0 15px 40px #203d501c,inset 0 1px 0 #ffffffed}
 .workflow-strip{background:linear-gradient(145deg,#ffffffa6,#ffffff40);backdrop-filter:blur(18px);box-shadow:0 5px 16px #203d500b,inset 0 1px 0 #ffffffb8}
 .ai-route,.review-summary{background:linear-gradient(135deg,#d9e8edb8,#f4f9fa90);border:1px solid #ffffffdb;box-shadow:inset 0 1px 0 #ffffffdf}.primary{background:linear-gradient(135deg,#20798a,#124f60);box-shadow:0 4px 14px #17627525,inset 0 1px 0 #ffffff20}.primary:hover:not(:disabled){background:linear-gradient(135deg,#176b7e,#104555)}.quiet{background:linear-gradient(145deg,#ffffffdb,#ffffff75);border-color:#ffffffed;box-shadow:0 2px 6px #203d500a}.inner-panel,.export-panel{background:linear-gradient(140deg,#ffffffa6,#ffffff42);border-color:#ffffffd9}.editrow:nth-child(even){background:#f1f6f8aa}.nav-item[aria-current=page]{background:linear-gradient(135deg,#d1e4eac4,#ffffff70);box-shadow:inset 0 1px 0 #ffffffa6,0 2px 8px #203d500b}.copy-button.success{background:#d5ecdd;color:#24654a}
+
+/* PP 0.2.3 : importance des matières dans le tableau de vérification. */
+#review .edit-head,#review .editrow{grid-template-columns:minmax(105px,.9fr) minmax(180px,3fr) minmax(110px,132px) 72px}
+.priority-help{margin:10px 0;font-size:.81rem}
+#review .subject-priority{min-width:0;width:100%;font-size:.79rem;padding:8px 7px;border-radius:8px;font-weight:600;background:#f7fafb;border:1px solid #cddce2;color:#435864}
+#review .subject-priority[data-priority=prioritaire]{background:#dcebef;border-color:#a6c8d1;color:#154e60}
+#review .subject-priority[data-priority=secondaire]{background:#f0f2f4;border-color:#dbe1e6;color:#596875}
+@media(max-width:900px){#review .edit-head{display:none}#review .editrow{grid-template-columns:minmax(0,1fr) minmax(100px,132px) auto;gap:8px}#review .editrow input{grid-column:1;grid-row:1}#review .editrow .subject-priority{grid-column:2;grid-row:1}#review .editrow button{grid-column:3;grid-row:1}#review .editrow textarea{grid-column:1/-1;grid-row:2}.rows{border-top:1px solid var(--line);border-radius:11px}}
+@media(max-width:520px){#review .editrow{grid-template-columns:minmax(0,1fr) auto}#review .editrow input{grid-column:1/-1;grid-row:1}#review .editrow .subject-priority{grid-column:1;grid-row:2}#review .editrow button{grid-column:2;grid-row:2}#review .editrow textarea{grid-column:1/-1;grid-row:3}}
