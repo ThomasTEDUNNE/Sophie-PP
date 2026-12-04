@@ -14,6 +14,16 @@ const defaultInstructions = `1. [CONSIGNE_MODE]
 Extrayez également les matières (en minuscules) où sont mentionnés spécifiquement : des bavardages, un problème de comportement, un manque de travail, des encouragements ou des félicitations.`;
 
 const rawText = ref('');
+// Préférence d'affichage uniquement : aucun bulletin ni clé n'est stocké.
+const configCollapsed = ref(false);
+try {
+  const saved = localStorage.getItem('sophie.pp.config.collapsed');
+  configCollapsed.value = saved === null ? window.matchMedia('(max-width: 780px)').matches : saved === '1';
+} catch {}
+const toggleConfiguration = () => {
+  configCollapsed.value = !configCollapsed.value;
+  try { localStorage.setItem('sophie.pp.config.collapsed', configCollapsed.value ? '1' : '0'); } catch {}
+};
 // Configuration IA commune SOPHIE : clés uniquement en mémoire.
 const provider = ref('gemini');
 const apiKey = ref('');
@@ -392,18 +402,18 @@ const tablePreview = computed(() => {
 
   return parsedData.value.map(item => {
     const matNorm = item.matiere.toLowerCase().trim();
-    let status = '⚪ Neutre';
-    if (posMats.includes(matNorm)) status = '🟢 Positif';
-    else if (negMats.includes(matNorm)) status = '🔴 Négatif';
+    let status = 'Neutre';
+    if (posMats.includes(matNorm)) status = 'Positif';
+    else if (negMats.includes(matNorm)) status = 'Négatif';
 
     return {
       ...item,
       status,
-      bav: bav.includes(matNorm) ? '❌' : '',
-      cpt: cpt.includes(matNorm) ? '❌' : '',
-      trv: trv.includes(matNorm) ? '❌' : '',
-      enc: enc.includes(matNorm) ? '❌' : '',
-      fel: fel.includes(matNorm) ? '❌' : '',
+      bav: bav.includes(matNorm) ? 'X' : '',
+      cpt: cpt.includes(matNorm) ? 'X' : '',
+      trv: trv.includes(matNorm) ? 'X' : '',
+      enc: enc.includes(matNorm) ? 'X' : '',
+      fel: fel.includes(matNorm) ? 'X' : '',
     };
   });
 });
@@ -475,8 +485,8 @@ const downloadPDF = () => {
 
     const stats = { positif: 0, neutre: 0, negatif: 0 };
     tablePreview.value.forEach(row => {
-      if (row.status === '🟢 Positif') stats.positif++;
-      else if (row.status === '🔴 Négatif') stats.negatif++;
+      if (row.status === 'Positif') stats.positif++;
+      else if (row.status === 'Négatif') stats.negatif++;
       else stats.neutre++;
     });
 
@@ -510,7 +520,7 @@ const downloadPDF = () => {
     const rows = tablePreview.value.map(item => [
       item.matiere,
       item.appreciation,
-      item.bav ? 'X' : '', // On remplace la croix rouge ❌ par un 'X' simple pour le PDF
+      item.bav ? 'X' : '', // On remplace la croix rouge X par un 'X' simple pour le PDF
       item.cpt ? 'X' : '',
       item.trv ? 'X' : '',
       item.enc ? 'X' : '',
@@ -536,9 +546,9 @@ const downloadPDF = () => {
       didParseCell: function (data) {
         if (data.section === 'body' && data.column.index === 0) {
           const rowData = tablePreview.value[data.row.index];
-          if (rowData.status === '🟢 Positif') {
+          if (rowData.status === 'Positif') {
             data.cell.styles.fillColor = [204, 255, 204];
-          } else if (rowData.status === '🔴 Négatif') {
+          } else if (rowData.status === 'Négatif') {
             data.cell.styles.fillColor = [255, 204, 204];
           }
         }
@@ -575,15 +585,20 @@ const resetAll = () => {
   <div class="app-container">
     <header class="app-banner">
       <img src="/sophie-logo.svg" alt="Logo SOPHIE" class="app-logo" />
-      <div class="banner-copy"><h1>SOPHIE PP</h1><p>Système Optimisé Pour Harmoniser les Interactions Éducatives</p></div><div class="banner-meta"><span>PROFESSEUR PRINCIPAL · V0.3.0</span><a href="mailto:thomas.te-dunne@ac-poitiers.fr">Assistance</a></div>
+      <div class="banner-copy"><h1>SOPHIE PP</h1><p>Système Optimisé Pour Harmoniser les Interactions Éducatives</p></div><div class="banner-meta"><span>PROFESSEUR PRINCIPAL · V0.3.1</span><a href="mailto:thomas.te-dunne@ac-poitiers.fr">Assistance</a></div>
     </header>
 
-    <div class="main-layout" :class="{ analyzing: loading }">
-      <aside class="sidebar">
-        <div class="flex-between">
-          <h3 style="margin: 0;">⚙️ Configuration</h3>
-          <a :href="aiProvider.url" target="_blank" rel="noopener noreferrer" class="btn-outline help-link">Aide API</a>
+    <div class="main-layout" :class="{ analyzing: loading, 'config-collapsed': configCollapsed }">
+      <aside class="sidebar" aria-label="Configuration">
+        <button type="button" class="config-toggle" @click="toggleConfiguration" :aria-expanded="!configCollapsed" aria-controls="configuration-body" :title="configCollapsed ? 'Développer la configuration' : 'Réduire la configuration'" :aria-label="configCollapsed ? 'Développer la configuration' : 'Réduire la configuration'">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path v-if="configCollapsed" d="m13 9 3 3-3 3"/><path v-else d="m16 9-3 3 3 3"/></svg>
+        </button>
+        <div v-if="configCollapsed" class="config-rail" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="#eaf3f6"/><circle cx="15" cy="17" r="2.5" fill="#eaf3f6"/></svg>
+          <span class="rail-dot" :class="{ connected: selectedModel, failed: aiError }"></span>
         </div>
+        <div id="configuration-body" v-show="!configCollapsed" class="config-body">
+          <h3 class="config-title">Configuration</h3>
         
         <div class="ai-status" :class="{ 'ai-error': aiError, 'ai-ready': selectedModel && !aiError }" role="status">{{ aiStatus || 'IA non connectée · collez votre clé' }}</div>
         <label>Fournisseur IA</label>
@@ -609,8 +624,8 @@ const resetAll = () => {
         <hr />
         
         <div class="flex-between" style="align-items: center; margin-bottom: 5px;">
-          <h3 style="margin: 0;">🤖 Consignes IA</h3>
-          <button @click="resetPrompt" :disabled="loading" class="btn-secondary" style="padding: 2px 6px; font-size: 0.7em; width: auto;" title="Remettre le prompt par défaut">🔄 Reset</button>
+          <h3 style="margin: 0;">Consignes IA</h3>
+          <button @click="resetPrompt" :disabled="loading" class="text-action" title="Remettre le prompt par défaut">Réinitialiser</button>
         </div>
         
         <textarea 
@@ -620,61 +635,51 @@ const resetAll = () => {
         </textarea>
         
         <p style="font-size: 0.75em; color: #666; margin-top: 0;">
-          ⚠️ Laissez <code>[CONSIGNE_MODE]</code> pour que l'outil gère automatiquement l'alternance Mode Élève / Mode Classe.
+          Laissez <code>[CONSIGNE_MODE]</code> pour que l'outil gère automatiquement l'alternance Mode Élève / Mode Classe.
         </p>
         
         <hr />
         
-        <button @click="resetAll" :disabled="loading" class="btn-secondary">🗑️ Remise à zéro totale</button>
+        <button @click="resetAll" :disabled="loading" class="text-action reset-session">Effacer le bulletin</button>
+        </div>
       </aside>
 
       <main class="content"><fieldset :disabled="loading" class="work-fieldset">
         <section class="card">
          <div class="flex-between" style="align-items: center; margin-bottom: 15px;">
-            <h3 style="margin: 0;">1. Import et Découpage des données</h3>
-            <a href="https://drive.google.com/file/d/1XOz-qY7tRsDpbQAs8dUwY10certqZkrK/view?usp=sharing" target="_blank" rel="noopener noreferrer" class="btn-outline" style="padding: 4px 8px; font-size: 0.8em; text-decoration: none;" title="Ouvrir le guide sur Google Drive">❓ Aide Drive</a>
+            <h3 style="margin: 0;">1. Import et découpage</h3>
+            <a href="https://drive.google.com/file/d/1XOz-qY7tRsDpbQAs8dUwY10certqZkrK/view?usp=sharing" target="_blank" rel="noopener noreferrer" class="btn-outline" style="padding: 4px 8px; font-size: 0.8em; text-decoration: none;" title="Ouvrir le guide sur Google Drive">Guide d’utilisation</a>
           </div>
           <textarea v-model="rawText" placeholder="Collez ici le texte brut du bulletin..."></textarea>
           
 <div class="tools-box">
-            <span class="tools-box-title">🛠️ Assistant de Découpe & Mémoire de classe</span>
+            <div class="tools-heading"><span class="tools-box-title">Découpage et mémoire de classe</span><button v-if="savedMatieres.size || savedIgnored.size || savedSpecialites.size" @click="clearMemory" class="text-action memory-reset" title="Effacer l’historique des matières de cette classe">Réinitialiser la mémoire</button></div>
             
-            <p style="font-size: 0.85em; color: #555; margin-top: 5px; margin-bottom: 15px; line-height: 1.4;">
-              <i>
-                <strong>Mode d'emploi :</strong> Cliquez d'abord sur <strong>⚡ Découpe automatique</strong>. 
-                Si le texte brut de Pronote a été mal découpé (par exemple si des lignes sautent ou s'associent mal), utilisez alors le bouton <strong>🛠️ Découpe manuelle</strong> pour ajuster le tableau ligne par ligne. 
-                Une fois vos corrections validées, l'outil les gardera en mémoire pour les bulletins suivants !
-              </i>
-            </p>
+            <p class="tool-hint">Commencez par la découpe automatique. Ajustez manuellement si nécessaire ; vos choix restent en mémoire pour les bulletins suivants.</p>
 
             <div class="actions-row" style="margin-bottom: 0; flex-wrap: wrap;">
-              <button @click="extractData" class="btn-primary">⚡ Découpe automatique</button>
-              <button @click="prepareManualMode" class="btn-outline">🛠️ Découpe manuelle</button>
+              <button @click="extractData" class="btn-primary">Découpe automatique</button>
+              <button @click="prepareManualMode" class="btn-outline">Découpe manuelle</button>
               
               <button 
                 v-if="savedMatieres.size > 0 || savedIgnored.size > 0 || savedSpecialites.size > 0" 
                 @click="extractDataWithMemory" 
                 class="btn-success">
-                🧠 Découpe via Mémoire
+                Découpe via mémoire
               </button>
 
-              <button 
-                @click="clearMemory" 
-                class="btn-danger-outline"
-                title="Effacer l'historique des matières de cette classe">
-                🗑️ Réinitialiser la mémoire
-              </button>
+              
             </div>
           </div>
         </section>
 
-<section v-if="isManualMode" class="card" style="border: 2px solid #3498db; background-color: #f7fbfe;">
+<section v-if="isManualMode" class="card manual-card">
           
           <div class="flex-between" style="align-items: center; margin-bottom: 15px;">
-            <h3 style="margin: 0;">🛠️ Ajustement manuel (Mémoire active)</h3>
+            <h3 style="margin: 0;">Ajustement manuel</h3>
             <div style="display: flex; gap: 10px;">
-              <button @click="isManualMode = false" class="btn-secondary" style="width: auto;">❌ Annuler</button>
-              <button @click="validateManualMode" class="btn-success">✅ Confirmer les choix</button>
+              <button @click="isManualMode = false" class="btn-secondary" style="width: auto;">Annuler</button>
+              <button @click="validateManualMode" class="btn-success">Confirmer les choix</button>
             </div>
           </div>
 
@@ -691,17 +696,17 @@ const resetAll = () => {
                 <tr v-for="(row, idx) in manualRows" :key="idx" :style="!row.checked ? 'opacity: 0.4; text-decoration: line-through;' : ''">
                   <td style="text-align: center;">
                     <input type="checkbox" v-model="row.checked" />
-                    <button v-if="row.memorized" @click="forgetRow(row)" title="Oublier ce choix définitivement" style="margin-left:5px; background: transparent; border: none; cursor: pointer;">🗑️</button>
+                    <button v-if="row.memorized" @click="forgetRow(row)" title="Oublier ce choix définitivement" class="text-action forget-action">Oublier</button>
                   </td>
                   <td>
                     <select v-model="row.type" :disabled="!row.checked">
-                      <option value="matiere">📖 Matière</option>
-                      <option value="appreciation">📝 Appréciation</option>
+                      <option value="matiere">Matière</option>
+                      <option value="appreciation">Appréciation</option>
                     </select>
                   </td>
                   <td class="text-left">
                     {{ row.text }}
-                    <span v-if="row.memorized && row.checked" style="font-size: 0.8em; background: #ffeaa7; padding: 2px 5px; border-radius: 4px; margin-left: 5px;">⚡ Mémoire</span>
+                    <span v-if="row.memorized && row.checked" class="memory-label">Mémorisé</span>
                   </td>
                 </tr>
               </tbody>
@@ -711,23 +716,21 @@ const resetAll = () => {
 
        <section id="validation-section" v-if="parsedData.length > 0 && !isManualMode" class="card">
           <div class="flex-between" style="align-items: center; margin-bottom: 10px;">
-            <h3 style="margin: 0;">2. Validation des données anonymisées ({{ parsedData.length }} matières)</h3>
+            <h3 style="margin: 0;">2. Vérification des données ({{ parsedData.length }} matières)</h3>
             <button @click="showExtractedData = !showExtractedData" class="btn-outline">
-              {{ showExtractedData ? 'Masquer la liste' : '👁️ Re-vérifier les lignes' }}
+              {{ showExtractedData ? 'Masquer la liste' : 'Afficher la liste' }}
             </button>
           </div>
           
           <div v-if="showExtractedData">
-            <div style="background-color: #fff3cd; border-left: 4px solid #ffc107; padding: 10px; margin-bottom: 15px; font-size: 0.85em; border-radius: 4px;">
-              ℹ️ <strong>Lycée :</strong> Cochez la case <strong>⭐ Spé</strong> pour les Enseignements de Spécialité (EDS). L'IA comprendra qu'ils ont un fort coefficient et leur donnera plus de poids dans sa synthèse !
-            </div>
+            <p class="specialty-hint">Cochez les enseignements de spécialité : ils auront davantage de poids dans la synthèse, sans exclure les autres matières.</p>
 
             <div class="table-wrapper">
               <table>
                 <thead>
                   <tr>
                     <th style="width: 25%;">Matière</th>
-                    <th style="width: 10%; text-align: center;">⭐ Spé</th>
+                    <th style="width: 10%; text-align: center;">Spécialité</th>
                     <th style="width: 65%;">Appréciation (Anonymisée)</th>
                   </tr>
                 </thead>
@@ -749,21 +752,21 @@ const resetAll = () => {
           </div>
           
           <label class="approval"><input type="checkbox" v-model="approved" /> J’ai vérifié les données, retiré les informations identifiantes et je suis autorisé à les transmettre à ce fournisseur.</label>
-          <hr style="margin: 15px 0; border-top: 1px dashed #ccc;" />
-
-          <div class="actions-row">
-            <div class="radio-group">
-              <label><input type="radio" value="Élève" v-model="typeAnalyse" /> 👤 Mode Élève</label>
-              <label><input type="radio" value="Classe" v-model="typeAnalyse" /> 👥 Mode Classe</label>
+          <div class="analysis-toolbar">
+            <div class="radio-group" aria-label="Type d’analyse">
+              <label><input type="radio" value="Élève" v-model="typeAnalyse" /> Mode Élève</label>
+              <label><input type="radio" value="Classe" v-model="typeAnalyse" /> Mode Classe</label>
             </div>
-            <button @click="runGeminiAnalysis" :disabled="loading || isFetchingModels || !approved || !apiKey.trim()" class="btn-success">
-              <span v-if="loading" class="spinner"></span> 🚀 Envoyer à l'IA pour analyse globale
+            <button @click="runGeminiAnalysis" :disabled="loading || isFetchingModels || !approved || !apiKey.trim()" class="btn-primary analyze-action">
+              <span v-if="loading" class="spinner"></span>
+              {{ loading ? 'Analyse en cours…' : 'Lancer l’analyse IA' }}
+              <svg v-if="!loading" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
             </button>
           </div>
         </section>
 
 <section v-if="analysisResult && !isManualMode" class="card">
-          <h3>3. Analyse de l'IA & Restitution</h3>
+          <h3>3. Analyse et restitution</h3>
           
           <div style="margin-bottom: 30px;">
             <div class="flex-between" style="align-items: center; margin-bottom: 10px; flex-wrap: wrap;">
@@ -775,22 +778,24 @@ const resetAll = () => {
               </div>
 
               <div class="mentions-row" style="margin-bottom: 0;">
-                <button @click="addMention('Félicitations du conseil de classe.')" class="btn-badge gold">🏅 + Félicitations</button>
-                <button @click="addMention('Encouragements du conseil de classe.')" class="btn-badge silver">👏 + Encouragements</button>
+                <button @click="addMention('Félicitations du conseil de classe.')" class="btn-outline mention-action">+ Félicitations</button>
+                <button @click="addMention('Encouragements du conseil de classe.')" class="btn-outline mention-action">+ Encouragements</button>
               </div>
 
-              <button @click="copyAppreciation" :class="isCopied ? 'btn-success' : 'btn-outline'" style="padding: 6px 12px;">
-                {{ isCopied ? '✅ Copié !' : '📋 Copier le texte' }}
-              </button>
-              
             </div>
 
-            <textarea v-model="customAppreciation" class="appreciation-output" placeholder="L'appréciation générée apparaîtra ici..." style="min-height: 120px; height: auto; resize: vertical; width: 100%; box-sizing: border-box;"></textarea>
+            <div class="appreciation-editor">
+              <textarea v-model="customAppreciation" class="appreciation-output" placeholder="L'appréciation générée apparaîtra ici..." aria-label="Appréciation générale modifiable"></textarea>
+              <button @click="copyAppreciation" :class="['copy-action', isCopied ? 'copied' : '']" :disabled="!customAppreciation" aria-live="polite">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path v-if="isCopied" d="m5 12 4 4L19 6"/><template v-else><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></template></svg>
+                <span>{{ isCopied ? 'Copié !' : 'Copier le texte' }}</span>
+              </button>
+            </div>
           </div>
 
           <div>
             <div class="flex-between" style="align-items: baseline; margin-bottom: 10px;">
-              <h4 style="margin: 0; font-size: 1.1em;">👁️ Matrice Finale d'Analyse</h4>
+              <h4 style="margin: 0; font-size: 1.1em;">Matrice finale d’analyse</h4>
               <span style="font-size: 0.85em; color: #666; font-style: italic;">
                 Légende : Bav = Bavardages | Cpt = Comportement | Trv = Travail | Enc = Encouragements | Fel = Félicitations
               </span>
@@ -812,16 +817,16 @@ const resetAll = () => {
                 </thead>
                 <tbody>
                   <tr v-for="(row, idx) in tablePreview" :key="idx">
-                    <td :class="['font-bold', row.status === '🟢 Positif' ? 'bg-green' : row.status === '🔴 Négatif' ? 'bg-red' : '']" style="width: 15%;">
+                    <td :class="['font-bold', row.status === 'Positif' ? 'bg-green' : row.status === 'Négatif' ? 'bg-red' : '']" style="width: 15%;">
                       {{ row.matiere }}
                     </td>
-                    <td style="white-space: nowrap; width: 10%;">{{ row.status }}</td>
+                    <td style="white-space: nowrap; width: 10%;"><span :class="['status-label', row.status === 'Positif' ? 'positive' : row.status === 'Négatif' ? 'negative' : 'neutral']">{{ row.status }}</span></td>
                     <td class="text-left text-muted" style="width: 45%;">{{ row.appreciation }}</td>
-                    <td class="alert-cell">{{ row.bav ? '❌' : '' }}</td>
-                    <td class="alert-cell">{{ row.cpt ? '❌' : '' }}</td>
-                    <td class="alert-cell">{{ row.trv ? '❌' : '' }}</td>
-                    <td class="alert-cell">{{ row.enc ? '❌' : '' }}</td>
-                    <td class="alert-cell">{{ row.fel ? '❌' : '' }}</td>
+                    <td class="alert-cell alert-attention"><span v-if="row.bav" class="matrix-mark" aria-label="Bavardages">×</span></td>
+                    <td class="alert-cell alert-attention"><span v-if="row.cpt" class="matrix-mark" aria-label="Comportement">×</span></td>
+                    <td class="alert-cell alert-attention"><span v-if="row.trv" class="matrix-mark" aria-label="Travail">×</span></td>
+                    <td class="alert-cell alert-positive"><span v-if="row.enc" class="matrix-mark" aria-label="Encouragements">×</span></td>
+                    <td class="alert-cell alert-positive"><span v-if="row.fel" class="matrix-mark" aria-label="Félicitations">×</span></td>
                   </tr>
                 </tbody>
               </table>
@@ -830,9 +835,9 @@ const resetAll = () => {
 
           <div class="export-zone" style="margin-top: 30px; padding-top: 15px; border-top: 1px solid #eee;">
             <input type="text" v-model="targetName" :placeholder="typeAnalyse === 'Classe' ? 'Nom de la classe (ex: 3ème A)' : 'Nom de l\'élève'" style="flex: 1; max-width: 400px;" />
-            <button @click="downloadPDF" class="btn-pdf">📄 Télécharger le Rapport PDF</button>
+            <button @click="downloadPDF" class="btn-pdf">Télécharger le PDF</button>
             <button @click="nextStudent" class="btn-secondary" style="width: auto;" title="Passer au bulletin suivant en gardant la mémoire">
-              👤 Élève suivant
+              Élève suivant
             </button>
           </div>
         </section>
@@ -985,6 +990,24 @@ textarea{line-height:1.55}.sidebar textarea{font-family:inherit!important}.sideb
 @media(max-width:1050px){.sidebar{flex-basis:270px;width:270px;padding:15px}.main-layout{gap:14px}.card{padding:16px}}
 @media(max-width:780px){.app-container{padding:10px}.main-layout{flex-direction:column}.sidebar{position:static;width:100%;max-height:none;flex-basis:auto}.content{width:100%}.app-banner{padding:12px;flex-wrap:wrap}.banner-meta{text-align:left}.banner-copy p{font-size:.72rem}.app-banner h1{font-size:1.4rem}.table-wrapper table{min-width:460px}.export-zone input{max-width:100%!important}.actions-row button{max-width:100%}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
+
+/* 0.3.1 — raffinement du système Glass, aucune nouvelle étape métier. */
+.main-layout{gap:20px}.sidebar{position:sticky;overflow:visible;flex:0 0 306px;width:306px;padding:17px 15px;max-height:none;min-width:0;transition:width .22s ease,flex-basis .22s ease,padding .22s ease}
+.config-body{max-height:calc(100dvh - 68px);overflow-y:auto;scrollbar-width:thin;padding:0 3px 4px;min-width:0}
+.config-title{margin:4px 25px 14px 0;font-size:1.04rem;letter-spacing:-.025em}
+.config-toggle{position:absolute;right:-13px;top:15px;z-index:2;width:31px;height:37px;padding:5px;display:grid;place-items:center;border:1px solid #ffffffef;border-radius:11px;background:linear-gradient(145deg,#fffffff0,#cddfe9dd);color:#205d6e;box-shadow:0 5px 16px #203d5030,inset 0 1px 0 white;backdrop-filter:blur(16px)}
+.config-toggle svg{width:20px;height:20px}.config-toggle:hover{background:#f7fbfd}
+.config-collapsed .sidebar{flex-basis:48px;width:48px;padding:12px 8px;min-height:101px}.config-rail{display:flex;flex-direction:column;align-items:center;gap:15px;padding-top:36px;color:#527682}.config-rail svg{width:22px;height:22px}.rail-dot{width:8px;height:8px;border-radius:50%;background:#a2afb8;box-shadow:0 0 0 3px #ffffff90}.rail-dot.connected{background:#39876c}.rail-dot.failed{background:#bb5960}
+.card{min-width:0}.work-fieldset{gap:16px}.app-banner{box-shadow:0 12px 35px #203d5030,inset 0 1px 0 #ffffff46}.app-logo{box-shadow:0 5px 16px #0e334a36}
+.text-action{padding:4px 0!important;min-height:26px;width:auto!important;font-size:.76rem!important;font-weight:600;background:none!important;border:0!important;box-shadow:none!important;color:#55747f;cursor:pointer}.text-action:hover:not(:disabled){color:#124f60;text-decoration:underline;text-underline-offset:3px}.reset-session{display:block;color:#805457}.tools-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}.tools-box-title{margin:0;font-size:.78rem;letter-spacing:.07em}.tool-hint{margin:8px 0 13px;color:var(--muted);font-size:.82rem;line-height:1.55}.memory-reset{color:#7a595e}.forget-action{margin-left:8px}.memory-label{display:inline-block;font-size:.71rem;font-weight:600;color:#52727e;background:#dcebef;padding:3px 6px;border-radius:6px;margin-left:6px}
+.specialty-hint{margin:0 0 10px;padding:9px 11px;background:#dfecef80;border:1px solid #ffffffc0;border-radius:9px;color:#416575;font-size:.81rem;line-height:1.5}.analysis-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:16px;padding-top:14px;border-top:1px solid #cbdce3}.radio-group{display:inline-flex;gap:4px;flex-wrap:wrap;padding:4px;border:1px solid #ffffffdb;background:#deeaee90;border-radius:12px}.radio-group label{display:flex;align-items:center;gap:6px;margin:0;padding:8px 11px;font-size:.84rem;font-weight:550;border:1px solid transparent;border-radius:8px;white-space:nowrap;cursor:pointer}.radio-group label:has(input:checked){background:#ffffffdb;box-shadow:0 2px 6px #203d5015;border-color:#fff;color:#155a6d;font-weight:650}.radio-group input{accent-color:#176275;margin:0}.analyze-action{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:42px;padding:10px 17px;white-space:nowrap}.analyze-action svg{width:17px;height:17px}
+.style-selector{gap:8px}.style-selector label{margin:0;white-space:nowrap}.style-selector input{accent-color:#176275}.mentions-row{gap:6px}.mention-action{min-height:30px;font-size:.77rem;padding:6px 10px;background:#ffffff75;border-color:#cddde3;color:#526c77}.mention-action:hover{background:#e5f0f3;color:#124f60}
+.appreciation-editor{display:grid;grid-template-columns:minmax(0,1fr) 116px;align-items:stretch;gap:10px}.appreciation-editor .appreciation-output{min-height:120px;height:auto;resize:vertical;margin:0;line-height:1.65;font-size:.96rem;padding:12px!important}.copy-action{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;background:linear-gradient(145deg,#ffffffca,#d4e5e9a6);border:1px solid #ffffffeb;box-shadow:0 4px 16px #203d5010,inset 0 1px 0 white;color:#176275;min-height:70px;font-size:.79rem;line-height:1.3;text-align:center}.copy-action svg{width:22px;height:22px}.copy-action:hover:not(:disabled){background:linear-gradient(145deg,#eaf5f6,#c6dfe5);box-shadow:0 5px 14px #203d501c}.copy-action.copied{background:#dcefe5;color:#226753;border-color:#b2d8c3}
+.status-label{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;font-weight:650;white-space:nowrap}.status-label:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}.status-label.positive{color:#287453}.status-label.negative{color:#a34850}.status-label.neutral{color:#77858d}.matrix-mark{font-size:.96rem;font-weight:700}.alert-positive .matrix-mark{color:#287453}.alert-attention .matrix-mark{color:#a34850}.bg-green{background:#e1f0e7!important}.bg-red{background:#f6e5e7!important}
+.export-zone .btn-secondary{white-space:nowrap}.card .btn-success,.card .btn-primary,.card .btn-pdf{justify-content:center}.manual-card{border:1px solid #ffffffed!important}
+@media(max-width:1050px){.sidebar{flex-basis:270px;width:270px}.config-collapsed .sidebar{flex-basis:48px;width:48px}}
+@media(max-width:780px){.main-layout,.main-layout.config-collapsed{flex-direction:column;gap:12px}.sidebar,.config-collapsed .sidebar{width:100%;flex-basis:auto;position:relative;min-height:44px;padding:12px 14px}.config-toggle{right:10px;top:8px;width:31px;height:31px}.config-body{max-height:none;overflow:visible}.config-rail{flex-direction:row;padding:0;gap:10px;min-height:22px}.config-rail:after{content:'Configuration IA';font-size:.83rem;font-weight:600}.analysis-toolbar{flex-wrap:wrap;gap:10px}.analyze-action{flex:1}.appreciation-editor{grid-template-columns:minmax(0,1fr) 92px}.copy-action{font-size:.73rem}}
+@media(max-width:420px){.appreciation-editor{grid-template-columns:minmax(0,1fr) 75px}.copy-action{padding:6px}.analysis-toolbar .radio-group{width:100%}.radio-group label{flex:1;justify-content:center}.analyze-action{width:100%}}
 </style>
 <style>
 html{min-height:100%;scrollbar-gutter:stable}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 5% 0%,#a9c5cc9c,transparent 58%),radial-gradient(ellipse at 96% 12%,#b5c3d6a0,transparent 56%),radial-gradient(ellipse at 70% 95%,#c9e0de8c,transparent 62%),#edf2f5;background-attachment:fixed}*{box-sizing:border-box}
