@@ -1,5 +1,5 @@
 // Configuration compatible avec SOPHIE Appréciations. Aucune clé persistée.
-import {buildPrompt,parseJSON,validateAnalysis,ALERTS,normalizePriority} from './core.js';
+import {buildPrompt,parseJSON,validateAnalysis,ALERTS} from './core.js';
 export const PROVIDERS=[{id:'gemini',name:'Google Gemini',url:'https://aistudio.google.com/apikey'},{id:'openai',name:'OpenAI',url:'https://platform.openai.com/api-keys'},{id:'mistral',name:'Mistral AI',url:'https://console.mistral.ai/api-keys/'}];
 const endpoints={gemini:'https://generativelanguage.googleapis.com/v1beta',openai:'https://api.openai.com/v1',mistral:'https://api.mistral.ai/v1'};
 export const DEFAULT_AI={provider:'gemini',key:'',model:''};
@@ -19,7 +19,7 @@ async function generateJSON(c,prompt,schema,signal){const base=endpoints[c.provi
 export async function analyze(c,rows,mode,custom,signal){
   // Identifiants techniques stables : les libellés Pronote ne sont plus copiés par l'IA.
   const names=[...new Set(rows.map(r=>r.matiere.trim()))],toId=new Map(names.map((name,i)=>[name,'M'+String(i+1).padStart(3,'0')])),toName=new Map([...toId].map(([name,id])=>[id,name]));
-  const inputs=rows.map(r=>({matiere:toId.get(r.matiere.trim()),appreciation:r.appreciation.trim(),priorite:normalizePriority(r.priorite)}));
+  const inputs=rows.map(r=>({matiere:toId.get(r.matiere.trim()),appreciation:r.appreciation.trim(),isSpecialite:r.isSpecialite===true}));
   const prompt=buildPrompt(inputs,mode,custom).replace('Données :\n','Utilisez exclusivement les identifiants techniques (M001, M002, etc.) dans les champs matiere et les listes alertes. Ne les citez jamais dans les appréciations générales.\nDonnées :\n');
   const result=validateAnalysis(await generateJSON(c,prompt,schemaFor(inputs),signal),inputs);
   for(const k of ['positives','negatives','neutres'])result[k]=result[k].map(x=>({...x,matiere:toName.get(x.matiere)}));
