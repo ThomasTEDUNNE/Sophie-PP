@@ -122,11 +122,7 @@ const loadModels = async () => {
   }
 };
 
-// Confidentialité : l'envoi du bulletin vérifié reste une action volontaire.
-const approved = ref(false);
-watch(parsedData, () => { approved.value = false; }, {deep:true,flush:'sync'});
-watch(provider, () => { approved.value=false; });
-watch(apiKey, () => { approved.value=false; });
+// L'envoi du bulletin reste déclenché uniquement par le bouton d'analyse.
 // --- LOGIQUE 1 : EXTRACTION & ANONYMISATION (AUTOMATIQUE DE BASE) ---
 const extractData = () => {
   const text = rawText.value.trim();
@@ -355,10 +351,10 @@ const extractDataWithMemory = () => {
 
 // --- LOGIQUE 2 : APPEL API GEMINI ---
 const runGeminiAnalysis = async () => {
-  if (loading.value || isFetchingModels.value || !approved.value || !parsedData.value.length) return;
+  if (loading.value || isFetchingModels.value || !parsedData.value.length) return;
   if (!apiKey.value.trim()) { alert('Veuillez renseigner votre clé API.'); return; }
   if (!selectedModel.value) await loadModels();
-  if (!selectedModel.value || !approved.value) return;
+  if (!selectedModel.value) return;
   loading.value = true;
   try {
     const data = parsedData.value.map(item => ({matiere:item.matiere,appreciation:item.appreciation,isSpecialite:!!item.isSpecialite}));
@@ -585,7 +581,7 @@ const resetAll = () => {
   <div class="app-container">
     <header class="app-banner">
       <img src="/sophie-logo.svg" alt="Logo SOPHIE" class="app-logo" />
-      <div class="banner-copy"><h1>SOPHIE PP</h1><p>Système Optimisé Pour Harmoniser les Interactions Éducatives</p></div><div class="banner-meta"><span>PROFESSEUR PRINCIPAL · V0.3.1</span><a href="mailto:thomas.te-dunne@ac-poitiers.fr">Assistance</a></div>
+      <div class="banner-copy"><h1>SOPHIE PP</h1><p>Système Optimisé Pour Harmoniser les Interactions Éducatives</p></div><div class="banner-meta"><span>PROFESSEUR PRINCIPAL · V0.3.2</span><a href="mailto:thomas.te-dunne@ac-poitiers.fr">Assistance</a></div>
     </header>
 
     <div class="main-layout" :class="{ analyzing: loading, 'config-collapsed': configCollapsed }">
@@ -750,14 +746,13 @@ const resetAll = () => {
               </table>
             </div>
           </div>
-          
-          <label class="approval"><input type="checkbox" v-model="approved" /> J’ai vérifié les données, retiré les informations identifiantes et je suis autorisé à les transmettre à ce fournisseur.</label>
+
           <div class="analysis-toolbar">
             <div class="radio-group" aria-label="Type d’analyse">
               <label><input type="radio" value="Élève" v-model="typeAnalyse" /> Mode Élève</label>
               <label><input type="radio" value="Classe" v-model="typeAnalyse" /> Mode Classe</label>
             </div>
-            <button @click="runGeminiAnalysis" :disabled="loading || isFetchingModels || !approved || !apiKey.trim()" class="btn-primary analyze-action">
+            <button @click="runGeminiAnalysis" :disabled="loading || isFetchingModels || !apiKey.trim()" class="btn-primary analyze-action">
               <span v-if="loading" class="spinner"></span>
               {{ loading ? 'Analyse en cours…' : 'Lancer l’analyse IA' }}
               <svg v-if="!loading" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
