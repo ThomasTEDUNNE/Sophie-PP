@@ -1,4 +1,4 @@
-# SOPHIE PP — 0.3.0 Glass
+# SOPHIE PP — 0.3.3 Glass
 
 Nouvelle référence : App.vue et main.ts fournis par l'auteur le 4 décembre 2026. La version Vue/Vite remplace la migration du Python. L'ancienne version reste dans l'historique Git.
 
@@ -13,3 +13,6 @@ Les clés ne sont pas persistées ; le prompt reste local. La mémoire de classe
 
 ## Développement et déploiement
 Node 22+, npm install, npm test, npm run build. Cloudflare Pages : main, npm run build, dist. Les tests simulent les API ; tester avec des bulletins fictifs avant usage.
+
+## Installation PWA
+La compilation génère deux icônes PNG et un service worker versionné qui précache exclusivement les fichiers statiques de la version. Les clés API, bulletins et appels aux fournisseurs ne sont jamais mis en cache par ce service worker. Après une première ouverture réussie en ligne, les fonctions locales restent accessibles hors ligne ; l'IA exige Internet. Le guide et l'assistance sont accessibles dans le bandeau. Pour installer : bouton Installer ou menu du navigateur ; sur iOS, Safari > Partager > Sur l'écran d'accueil.

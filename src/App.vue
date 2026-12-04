@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, nextTick} from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { PROVIDERS, autoConnect, analyze } from './personalAI.js';
@@ -55,7 +55,38 @@ const resetConnection = () => {
 watch(apiKey, resetConnection, { flush: 'sync' });
 watch(provider, () => { apiKey.value = ''; showKey.value = false; resetConnection(); }, { flush: 'sync' });
 const forgetKey = () => { apiKey.value = ''; showKey.value = false; resetConnection(); };
-const onKeyPaste = () => nextTick(() => { if (apiKey.value.trim()) loadModels(); });
+// Deux étapes explicites : saisir la clé, puis lancer la connexion.
+const connectedModel = ref('');
+const connectionToast = ref(false);
+let toastTimer;
+const modelOverride = computed(() => !!selectedModel.value && selectedModel.value !== connectedModel.value);
+watch(apiKey, () => { connectedModel.value=''; connectionToast.value=false; clearTimeout(toastTimer); }, {flush:'sync'});
+const installHelp = ref(null);
+const installed = ref(window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true);
+const offline = ref(!navigator.onLine);
+let deferredInstall = null;
+const captureInstall = event => { event.preventDefault(); deferredInstall=event; };
+const markInstalled = () => { installed.value=true; deferredInstall=null; installHelp.value?.close(); };
+const refreshNetwork = () => { offline.value=!navigator.onLine; };
+const installApp = async () => {
+  if(!deferredInstall){installHelp.value?.showModal();return;}
+  const event=deferredInstall;deferredInstall=null;
+  try { await event.prompt(); const choice=await event.userChoice; if(choice.outcome==='accepted') installed.value=true; }
+  catch { installHelp.value?.showModal(); }
+};
+onMounted(() => {
+  window.addEventListener('beforeinstallprompt',captureInstall);
+  window.addEventListener('appinstalled',markInstalled);
+  window.addEventListener('online',refreshNetwork);
+  window.addEventListener('offline',refreshNetwork);
+});
+onBeforeUnmount(() => {
+  clearTimeout(toastTimer);connectController?.abort();
+  window.removeEventListener('beforeinstallprompt',captureInstall);
+  window.removeEventListener('appinstalled',markInstalled);
+  window.removeEventListener('online',refreshNetwork);
+  window.removeEventListener('offline',refreshNetwork);
+});
 const typeAnalyse = ref('Élève');
 const targetName = ref('');
 const appreciationStyle = ref('Détaillée');
@@ -104,6 +135,7 @@ const updateSpecialiteMemory = (item) => {
 const loadModels = async () => {
   if (isFetchingModels.value || loading.value || !apiKey.value.trim()) return;
   resetConnection();
+  connectedModel.value=''; connectionToast.value=false; clearTimeout(toastTimer);
   const seq = connectSequence;
   const controller = new AbortController();
   connectController = controller;
@@ -114,7 +146,10 @@ const loadModels = async () => {
     if(seq!==connectSequence) return;
     modelsList.value = result.models;
     selectedModel.value = result.model;
-    aiStatus.value = 'Connexion réussie : ' + result.model;
+    connectedModel.value = result.model;
+    aiStatus.value = 'IA connectée';
+    connectionToast.value = true;
+    toastTimer = setTimeout(() => { connectionToast.value = false; }, 4500);
   } catch (error) {
     if(seq===connectSequence){aiStatus.value=error.message;aiError.value=true;}
   } finally {
@@ -581,13 +616,16 @@ const resetAll = () => {
   <div class="app-container">
     <header class="app-banner">
       <img src="/sophie-logo.svg" alt="Logo SOPHIE" class="app-logo" />
-      <div class="banner-copy"><h1>SOPHIE PP</h1><p>Système Optimisé Pour Harmoniser les Interactions Éducatives</p></div><div class="banner-meta"><span>PROFESSEUR PRINCIPAL · V0.3.2</span><a href="mailto:thomas.te-dunne@ac-poitiers.fr">Assistance</a></div>
+      <div class="banner-copy"><h1>SOPHIE PP</h1><p>Système Optimisé Pour Harmoniser les Interactions Éducatives</p></div><div class="banner-meta"><span>PROFESSEUR PRINCIPAL · V0.3.3</span><nav class="banner-links" aria-label="Aide et installation"><button v-if="!installed" @click="installApp" class="banner-install">Installer</button><a href="https://drive.google.com/file/d/1XOz-qY7tRsDpbQAs8dUwY10certqZkrK/view?usp=sharing" target="_blank" rel="noopener noreferrer">Guide d’utilisation</a><a href="mailto:thomas.te-dunne@ac-poitiers.fr">Assistance</a></nav></div>
     </header>
+    <div v-if="offline" class="offline-notice" role="status">Mode hors connexion : la découpe et les outils locaux restent disponibles. La connexion IA nécessite Internet.</div>
+    <Transition name="connection-toast"><div v-if="connectionToast" class="connected-toast" role="status"><span class="connection-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span><div><strong>IA connectée</strong><small>Configuration terminée</small></div><button @click="connectionToast=false" type="button" aria-label="Fermer la notification">×</button></div></Transition>
+    <dialog ref="installHelp" class="install-dialog"><h3>Installer SOPHIE PP</h3><p>Dans Chrome ou Edge, ouvrez le menu du navigateur et choisissez Installer l’application. Sur iPhone ou iPad, utilisez Safari, puis Partager et Sur l’écran d’accueil.</p><button @click="installHelp?.close()" class="btn-primary">Fermer</button></dialog>
 
     <div class="main-layout" :class="{ analyzing: loading, 'config-collapsed': configCollapsed }">
       <aside class="sidebar" aria-label="Configuration">
         <button type="button" class="config-toggle" @click="toggleConfiguration" :aria-expanded="!configCollapsed" aria-controls="configuration-body" :title="configCollapsed ? 'Développer la configuration' : 'Réduire la configuration'" :aria-label="configCollapsed ? 'Développer la configuration' : 'Réduire la configuration'">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path v-if="configCollapsed" d="m13 9 3 3-3 3"/><path v-else d="m16 9-3 3 3 3"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path v-if="configCollapsed" d="m9 6 6 6-6 6"/><path v-else d="m15 6-6 6 6 6"/></svg>
         </button>
         <div v-if="configCollapsed" class="config-rail" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="#eaf3f6"/><circle cx="15" cy="17" r="2.5" fill="#eaf3f6"/></svg>
@@ -596,26 +634,32 @@ const resetAll = () => {
         <div id="configuration-body" v-show="!configCollapsed" class="config-body">
           <h3 class="config-title">Configuration</h3>
         
-        <div class="ai-status" :class="{ 'ai-error': aiError, 'ai-ready': selectedModel && !aiError }" role="status">{{ aiStatus || 'IA non connectée · collez votre clé' }}</div>
-        <label>Fournisseur IA</label>
-        <select v-model="provider" :disabled="loading || isFetchingModels">
+        <label for="ai-provider">Fournisseur IA</label>
+        <select id="ai-provider" v-model="provider" :disabled="loading || isFetchingModels">
           <option v-for="p in PROVIDERS" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select>
-        <label>Clé API personnelle</label>
+        <label for="api-key" class="numbered-label"><span class="step-number">1</span> Clé API personnelle</label>
         <div class="key-line">
-          <input :type="showKey ? 'text' : 'password'" v-model="apiKey" placeholder="Votre clé API" autocomplete="off" spellcheck="false" :disabled="loading" @paste="onKeyPaste" @change="loadModels" />
+          <input id="api-key" :type="showKey ? 'text' : 'password'" v-model="apiKey" placeholder="Collez votre clé API" autocomplete="off" spellcheck="false" :disabled="loading" />
           <button class="btn-outline" @click="showKey = !showKey">{{ showKey ? 'Masquer' : 'Afficher' }}</button>
         </div>
-        <a class="provider-link" :href="aiProvider.url" target="_blank" rel="noopener noreferrer">Obtenir une clé chez {{ aiProvider.name }}</a>
-        <label>Modèle sélectionné automatiquement</label>
-        <select v-model="selectedModel" :disabled="!modelsList.length || isFetchingModels || loading">
-          <option value="" disabled>Détecté automatiquement</option>
-          <option v-for="model in modelsList" :key="model" :value="model">{{ model }}</option>
-        </select>
-        <div class="ai-buttons">
-          <button @click="loadModels" class="btn-primary" :disabled="isFetchingModels || loading || !apiKey.trim()">{{ isFetchingModels ? 'Connexion…' : 'Tester / reconnecter' }}</button>
-          <button @click="forgetKey" class="btn-outline" :disabled="loading">Effacer</button>
+        <div class="key-links"><a class="provider-link" :href="aiProvider.url" target="_blank" rel="noopener noreferrer">Obtenir une clé chez {{ aiProvider.name }}</a><button v-if="apiKey" @click="forgetKey" class="text-action" :disabled="loading">Effacer</button></div>
+        <button @click="loadModels" class="btn-primary connect-action" :disabled="isFetchingModels || loading || !apiKey.trim() || offline"><span class="step-number step-on-dark">2</span><span>{{ isFetchingModels ? 'Connexion…' : 'Connexion à l’IA' }}</span><span v-if="isFetchingModels" class="spinner"></span></button>
+        <div v-if="selectedModel && !aiError && !modelOverride" class="connection-success" role="status">
+          <span class="connection-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span>
+          <div><strong>IA connectée</strong><small>Vous pouvez lancer vos analyses.</small></div>
         </div>
+        <p v-else-if="aiError || isFetchingModels || modelOverride" class="ai-status" :class="{ 'ai-error': aiError }" role="status">{{ modelOverride ? 'Modèle choisi manuellement. Il sera utilisé pour la prochaine analyse.' : aiStatus }}</p>
+        <details class="advanced-model">
+          <summary>Modèle IA · réglages avancés</summary>
+          <p>Le modèle est choisi automatiquement lors de la connexion. Vous pouvez le modifier si nécessaire.</p>
+          <label for="ai-model">Modèle utilisé</label>
+          <select id="ai-model" v-model="selectedModel" :disabled="!modelsList.length || isFetchingModels || loading">
+            <option value="" disabled>Détecté automatiquement</option>
+            <option v-for="model in modelsList" :key="model" :value="model">{{ model }}</option>
+          </select>
+          <button v-if="modelOverride" @click="selectedModel = connectedModel" class="text-action">Revenir au modèle automatique</button>
+        </details>
         <details class="privacy"><summary>Confidentialité et quotas</summary><p>La clé reste en mémoire et disparaît au rechargement. Les appréciations envoyées peuvent rester identifiantes même après anonymisation. Utilisez un fournisseur autorisé par votre établissement et vérifiez les données avant transmission. Les appels API peuvent être facturés.</p></details>
         <hr />
         
@@ -644,7 +688,7 @@ const resetAll = () => {
         <section class="card">
          <div class="flex-between" style="align-items: center; margin-bottom: 15px;">
             <h3 style="margin: 0;">1. Import et découpage</h3>
-            <a href="https://drive.google.com/file/d/1XOz-qY7tRsDpbQAs8dUwY10certqZkrK/view?usp=sharing" target="_blank" rel="noopener noreferrer" class="btn-outline" style="padding: 4px 8px; font-size: 0.8em; text-decoration: none;" title="Ouvrir le guide sur Google Drive">Guide d’utilisation</a>
+            
           </div>
           <textarea v-model="rawText" placeholder="Collez ici le texte brut du bulletin..."></textarea>
           
@@ -752,7 +796,7 @@ const resetAll = () => {
               <label><input type="radio" value="Élève" v-model="typeAnalyse" /> Mode Élève</label>
               <label><input type="radio" value="Classe" v-model="typeAnalyse" /> Mode Classe</label>
             </div>
-            <button @click="runGeminiAnalysis" :disabled="loading || isFetchingModels || !apiKey.trim()" class="btn-primary analyze-action">
+            <button @click="runGeminiAnalysis" :disabled="loading || isFetchingModels || !apiKey.trim() || offline" class="btn-primary analyze-action">
               <span v-if="loading" class="spinner"></span>
               {{ loading ? 'Analyse en cours…' : 'Lancer l’analyse IA' }}
               <svg v-if="!loading" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
@@ -1003,6 +1047,13 @@ textarea{line-height:1.55}.sidebar textarea{font-family:inherit!important}.sideb
 @media(max-width:1050px){.sidebar{flex-basis:270px;width:270px}.config-collapsed .sidebar{flex-basis:48px;width:48px}}
 @media(max-width:780px){.main-layout,.main-layout.config-collapsed{flex-direction:column;gap:12px}.sidebar,.config-collapsed .sidebar{width:100%;flex-basis:auto;position:relative;min-height:44px;padding:12px 14px}.config-toggle{right:10px;top:8px;width:31px;height:31px}.config-body{max-height:none;overflow:visible}.config-rail{flex-direction:row;padding:0;gap:10px;min-height:22px}.config-rail:after{content:'Configuration IA';font-size:.83rem;font-weight:600}.analysis-toolbar{flex-wrap:wrap;gap:10px}.analyze-action{flex:1}.appreciation-editor{grid-template-columns:minmax(0,1fr) 92px}.copy-action{font-size:.73rem}}
 @media(max-width:420px){.appreciation-editor{grid-template-columns:minmax(0,1fr) 75px}.copy-action{padding:6px}.analysis-toolbar .radio-group{width:100%}.radio-group label{flex:1;justify-content:center}.analyze-action{width:100%}}
+
+/* PP 0.3.3 : configuration en deux étapes, chevron circulaire et installation. */
+.banner-links{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}.banner-links a,.banner-install{font-size:.77rem;line-height:1.4;font-weight:600;white-space:nowrap;letter-spacing:0}.banner-links a{text-decoration:none}.banner-links a:hover{text-decoration:underline;text-underline-offset:3px}.banner-install{border:1px solid #ffffff50;background:#ffffff18;color:white;border-radius:20px;padding:5px 10px}.banner-install:hover{background:#ffffff30}
+.config-toggle{width:32px;height:32px;padding:6px;right:-14px;top:15px;border-radius:50%;border:1px solid #ffffffed;background:linear-gradient(145deg,#ffffffed,#dce8eea0);box-shadow:0 4px 14px #203d5030,inset 0 1px 0 #fff;color:#24596a}.config-toggle svg{width:18px;height:18px}.config-toggle:hover{background:#fff}
+.config-body .numbered-label{display:flex;align-items:center;gap:7px;margin:12px 0 7px}.step-number{display:inline-grid;place-items:center;flex:none;width:20px;height:20px;border-radius:50%;background:#dcebef;color:#176275;font-size:.71rem;font-weight:750}.step-on-dark{background:#ffffff24;color:#fff;border:1px solid #ffffff44}.key-links{display:flex;justify-content:space-between;align-items:center;gap:6px;margin:5px 0 11px}.key-links .provider-link{margin:0;font-size:.76rem}.key-links button{flex:none}.connect-action{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:43px;letter-spacing:-.01em}.connect-action .spinner{margin-left:auto}.advanced-model{margin-top:13px;border-top:1px solid #cbdce3;padding-top:10px;color:#52717e;font-size:.75rem;line-height:1.5}.advanced-model summary{cursor:pointer;font-weight:650}.advanced-model p{margin:8px 0 5px}.advanced-model select{margin-bottom:4px}.connection-success,.connected-toast{display:flex;align-items:center;gap:10px;color:#245d49;background:linear-gradient(135deg,#e1f3e8ec,#f7fcf8df);border:1px solid #c2e3cf;box-shadow:0 5px 15px #235e4910,inset 0 1px 0 #fff;border-radius:12px;padding:10px}.connection-success{margin-top:12px}.connection-check{width:29px;height:29px;flex:none;display:grid;place-items:center;background:#d1eadb;border-radius:50%;color:#277654}.connection-check svg{width:18px;height:18px}.connection-success strong,.connected-toast strong{display:block;font-size:.83rem}.connection-success small,.connected-toast small{display:block;font-size:.72rem;color:#507c67;margin-top:3px}.connected-toast{position:fixed;z-index:80;right:24px;bottom:24px;max-width:calc(100vw - 32px);padding:13px 15px;backdrop-filter:blur(20px);box-shadow:0 10px 32px #235e492b}.connected-toast button{margin-left:7px;border:0;background:transparent;color:#507c67;padding:5px;font-size:1.1rem}.connection-toast-enter-active,.connection-toast-leave-active{transition:opacity .2s,transform .2s}.connection-toast-enter-from,.connection-toast-leave-to{opacity:0;transform:translateY(8px)}
+.offline-notice{margin:0 0 14px;padding:10px 14px;border:1px solid #ffffffdf;border-radius:12px;background:#fff3d8d0;color:#7a5a29;font-size:.82rem}.install-dialog{width:min(440px,calc(100% - 32px));padding:24px;border:1px solid white;border-radius:20px;background:#f4f9fa;color:#20313e;box-shadow:0 18px 60px #203d5045}.install-dialog::backdrop{background:#203d5050;backdrop-filter:blur(5px)}.install-dialog p{font-size:.9rem;line-height:1.6}.install-dialog button{float:right}
+@media(max-width:780px){.config-toggle{right:10px;top:8px;width:30px;height:30px}.config-toggle svg{transform:rotate(90deg)}.banner-links{justify-content:flex-start;gap:10px}.connected-toast{bottom:16px;right:16px}}
 </style>
 <style>
 html{min-height:100%;scrollbar-gutter:stable}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 5% 0%,#a9c5cc9c,transparent 58%),radial-gradient(ellipse at 96% 12%,#b5c3d6a0,transparent 56%),radial-gradient(ellipse at 70% 95%,#c9e0de8c,transparent 62%),#edf2f5;background-attachment:fixed}*{box-sizing:border-box}
