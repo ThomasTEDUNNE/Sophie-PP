@@ -1,9 +1,11 @@
-# SOPHIE PP — 0.3.3 Glass
+# SOPHIE PP — 0.3.7 Glass
 
 Nouvelle référence : App.vue et main.ts fournis par l'auteur le 4 décembre 2026. La version Vue/Vite remplace la migration du Python. L'ancienne version reste dans l'historique Git.
 
 ## Fonctionnement
-- Découpe automatique, correction manuelle, mémoire de classe et découpe via mémoire.
+- Découpe locale (`src/decoupe.js`) : chaque bloc commence par une matière, reconnue par le professeur ou les chiffres qui la suivent, un dictionnaire et la mémoire de classe. Notes, classements, compétences et professeurs sont écartés ; les cas douteux sont signalés.
+- Correction manuelle unique, réappliquée automatiquement aux bulletins suivants de la classe.
+- Nom de l'élève facultatif, masqué dans les appréciations avant l'envoi à l'IA.
 - Cases Spé, mémorisées entre élèves ; prompt personnalisé, mode élève/classe.
 - IA personnelle Gemini, OpenAI, Mistral : détection dynamique et test technique, identifiants stables, spécialités transmises, validation du JSON.
 - Appréciations détaillées/courtes, mentions, copie, matrice et PDF A4 via jsPDF et AutoTable ; élève suivant.
