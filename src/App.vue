@@ -6,6 +6,7 @@ import { PROVIDERS, autoConnect, analyze } from './personalAI.js';
 import { DEFAULT_PROMPT, resolveStoredPrompt } from './core.js';
 import { retryUnavailable } from './retry.js';
 import { classifyBulletin, buildPairs, maskStudent } from './decoupe.js';
+import { loadClassMemory, saveClassMemory } from './memoire.js';
 
 // --- CONFIGURATION PAR DÉFAUT DU PROMPT ---
 const defaultInstructions = DEFAULT_PROMPT;
@@ -112,10 +113,14 @@ const manualRows = ref([]);
 
 
 // --- MÉMOIRE DE CLASSE (Persiste entre les élèves) ---
-const savedMatieres = ref(new Set());
+const storedMemory = loadClassMemory(); // Noms de matières seulement
+const savedMatieres = ref(storedMemory.matieres);
 const savedIgnored = ref(new Set());
-const savedExcluded = ref(new Set()); // Matières écartées avec toute leur ligne
-const savedSpecialites = ref(new Set()); // NOUVEAU : Mémoire des spés
+const savedExcluded = ref(storedMemory.exclues); // Matières écartées avec toute leur ligne
+const savedSpecialites = ref(storedMemory.specialites); // Mémoire des spés
+watch([savedMatieres, savedSpecialites, savedExcluded], () => saveClassMemory({
+  matieres: savedMatieres.value, specialites: savedSpecialites.value, exclues: savedExcluded.value
+}), { deep: true });
 
 const clearMemory = () => {
   savedMatieres.value.clear();
@@ -189,7 +194,7 @@ const showPairs = (rows) => {
   parsedData.value = pairs;
   missingSubjects.value = missing;
   // Seuls les textes écartés sans décision du professeur sont à signaler.
-  discardedTexts.value = [...new Set(rows.filter(r => !r.checked && !r.memorized).map(r => r.text))];
+  discardedTexts.value = [...new Set(rows.filter(r => !r.checked && !r.memorized && !r.silent).map(r => r.text))];
   isManualMode.value = false;
   showExtractedData.value = true;
   analysisResult.value = null;
@@ -208,7 +213,10 @@ const openCorrection = (rows) => {
 const extractData = () => {
   const rows = classifyRawText();
   // Structure non reconnue : on propose directement la correction plutôt qu'un résultat vide.
-  if (rows && !showPairs(rows)) openCorrection(rows);
+  if (rows && !showPairs(rows)) {
+    openCorrection(rows);
+    if (!rows.some(r => r.type === 'appreciation')) alert('Les matières sont reconnues, mais ce bulletin ne contient aucune appréciation.');
+  }
 };
 
 // --- LOGIQUE 1B : CORRECTION MANUELLE ---
@@ -484,7 +492,7 @@ const resetAll = () => {
   <div class="app-container">
     <header class="app-banner">
       <img src="/sophie-logo.svg" alt="Logo SOPHIE" class="app-logo" />
-      <div class="banner-copy"><h1>SOPHIE PP</h1><p>Système Optimisé Pour Harmoniser les Interactions Éducatives</p></div><div class="banner-meta"><span>PROFESSEUR PRINCIPAL · V0.3.7</span><nav class="banner-links" aria-label="Aide et installation"><button v-if="!installed" @click="installApp" class="banner-install">Installer</button><a href="https://drive.google.com/file/d/1XOz-qY7tRsDpbQAs8dUwY10certqZkrK/view?usp=sharing" target="_blank" rel="noopener noreferrer">Guide d’utilisation</a><a href="mailto:thomas.te-dunne@ac-poitiers.fr">Assistance</a></nav></div>
+      <div class="banner-copy"><h1>SOPHIE PP</h1><p>Système Optimisé Pour Harmoniser les Interactions Éducatives</p></div><div class="banner-meta"><span>PROFESSEUR PRINCIPAL · V0.3.8</span><nav class="banner-links" aria-label="Aide et installation"><button v-if="!installed" @click="installApp" class="banner-install">Installer</button><a href="https://drive.google.com/file/d/1XOz-qY7tRsDpbQAs8dUwY10certqZkrK/view?usp=sharing" target="_blank" rel="noopener noreferrer">Guide d’utilisation</a><a href="mailto:thomas.te-dunne@ac-poitiers.fr">Assistance</a></nav></div>
     </header>
     <div v-if="offline" class="offline-notice" role="status">Mode hors connexion : la découpe et les outils locaux restent disponibles. La connexion IA nécessite Internet.</div>
     <Transition name="connection-toast"><div v-if="connectionToast" class="connected-toast" role="status"><span class="connection-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span><div><strong>IA connectée</strong><small>Configuration terminée</small></div><button @click="connectionToast=false" type="button" aria-label="Fermer la notification">×</button></div></Transition>
@@ -565,7 +573,7 @@ const resetAll = () => {
 <div class="tools-box">
             <div class="tools-heading"><span class="tools-box-title">Découpage et mémoire de classe</span><button v-if="savedMatieres.size || savedIgnored.size || savedExcluded.size || savedSpecialites.size" @click="clearMemory" class="text-action memory-reset" title="Effacer l’historique des matières de cette classe">Réinitialiser la mémoire</button></div>
             
-            <p class="tool-hint">Notes, classements et noms des professeurs sont retirés sur votre ordinateur. Si besoin, corrigez la découpe sur le premier bulletin : vos choix sont réappliqués automatiquement à toute la classe.</p>
+            <p class="tool-hint">Notes, classements et noms des professeurs sont retirés sur votre ordinateur. Si besoin, corrigez la découpe sur le premier bulletin : vos choix sont réappliqués automatiquement à toute la classe. Les matières et spécialités restent mémorisées sur cet appareil ; réinitialisez la mémoire en changeant de classe.</p>
 
             <div class="actions-row" style="margin-bottom: 0; flex-wrap: wrap;">
               <button @click="extractData" class="btn-primary">Découper le bulletin</button>
@@ -607,7 +615,7 @@ const resetAll = () => {
                     </select>
                   </td>
                   <td class="text-left">
-                    {{ row.text }}
+                    {{ row.text }}<small v-if="row.profs?.length" class="prof-names">{{ row.profs.join(', ') }}</small>
                     <span v-if="row.memorized && row.checked" class="memory-label">Mémorisé</span>
                   </td>
                 </tr>
@@ -643,7 +651,7 @@ const resetAll = () => {
                 </thead>
                 <tbody>
                   <tr v-for="(item, idx) in parsedData" :key="idx">
-                    <td class="font-bold">{{ item.matiere }}<span v-if="item.aVerifier" class="check-label">À vérifier</span></td>
+                    <td class="font-bold">{{ item.matiere }}<span v-if="item.aVerifier" class="check-label">À vérifier</span><small v-if="item.profs?.length" class="prof-names">{{ item.profs.join(', ') }}</small></td>
                     <td style="text-align: center;">
                       <input type="checkbox" 
                       v-model="item.isSpecialite" 
@@ -918,7 +926,7 @@ textarea{line-height:1.55}.sidebar textarea{font-family:inherit!important}.sideb
 .config-collapsed .sidebar{flex-basis:48px;width:48px;padding:12px 8px;min-height:101px}.config-rail{display:flex;flex-direction:column;align-items:center;gap:15px;padding-top:36px;color:#527682}.config-rail svg{width:22px;height:22px}.rail-dot{width:8px;height:8px;border-radius:50%;background:#a2afb8;box-shadow:0 0 0 3px #ffffff90}.rail-dot.connected{background:#39876c}.rail-dot.failed{background:#bb5960}
 .card{min-width:0}.work-fieldset{gap:16px}.app-banner{box-shadow:0 12px 35px #203d5030,inset 0 1px 0 #ffffff46}.app-logo{box-shadow:0 5px 16px #0e334a36}
 .text-action{padding:4px 0!important;min-height:26px;width:auto!important;font-size:.76rem!important;font-weight:600;background:none!important;border:0!important;box-shadow:none!important;color:#55747f;cursor:pointer}.text-action:hover:not(:disabled){color:#124f60;text-decoration:underline;text-underline-offset:3px}.reset-session{display:block;color:#805457}.tools-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}.tools-box-title{margin:0;font-size:.78rem;letter-spacing:.07em}.tool-hint{margin:8px 0 13px;color:var(--muted);font-size:.82rem;line-height:1.55}.memory-reset{color:#7a595e}.forget-action{margin-left:8px}.memory-label{display:inline-block;font-size:.71rem;font-weight:600;color:#52727e;background:#dcebef;padding:3px 6px;border-radius:6px;margin-left:6px}
-.student-label{display:block;margin:12px 0 5px;font-size:.82rem}.student-input{width:100%;max-width:440px;box-sizing:border-box;margin-bottom:12px;padding:9px 11px;border:1px solid #c5d6dd;border-radius:9px;background:#ffffffd9;font:inherit;font-size:.88rem}.check-label{display:inline-block;margin-left:7px;padding:1px 7px;border-radius:8px;background:#f8ead0;color:#80550f;font-size:.7rem;font-weight:650}.cut-warning{margin:0 0 10px;padding:9px 11px;background:#fbf3e2;border:1px solid #ecd9b0;border-radius:9px;color:#6b4a12;font-size:.81rem;line-height:1.5}.cut-warning p{margin:0 0 4px}.cut-warning ul{margin:5px 0;padding-left:20px}
+.student-label{display:block;margin:12px 0 5px;font-size:.82rem}.student-input{width:100%;max-width:440px;box-sizing:border-box;margin-bottom:12px;padding:9px 11px;border:1px solid #c5d6dd;border-radius:9px;background:#ffffffd9;font:inherit;font-size:.88rem}.prof-names{display:block;font-size:.74rem;font-weight:400;opacity:.75}.check-label{display:inline-block;margin-left:7px;padding:1px 7px;border-radius:8px;background:#f8ead0;color:#80550f;font-size:.7rem;font-weight:650}.cut-warning{margin:0 0 10px;padding:9px 11px;background:#fbf3e2;border:1px solid #ecd9b0;border-radius:9px;color:#6b4a12;font-size:.81rem;line-height:1.5}.cut-warning p{margin:0 0 4px}.cut-warning ul{margin:5px 0;padding-left:20px}
 .specialty-hint{margin:0 0 10px;padding:9px 11px;background:#dfecef80;border:1px solid #ffffffc0;border-radius:9px;color:#416575;font-size:.81rem;line-height:1.5}.analysis-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:16px;padding-top:14px;border-top:1px solid #cbdce3}.radio-group{display:inline-flex;gap:4px;flex-wrap:wrap;padding:4px;border:1px solid #ffffffdb;background:#deeaee90;border-radius:12px}.radio-group label{display:flex;align-items:center;gap:6px;margin:0;padding:8px 11px;font-size:.84rem;font-weight:550;border:1px solid transparent;border-radius:8px;white-space:nowrap;cursor:pointer}.radio-group label:has(input:checked){background:#ffffffdb;box-shadow:0 2px 6px #203d5015;border-color:#fff;color:#155a6d;font-weight:650}.radio-group input{accent-color:#176275;margin:0}.analyze-action{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:42px;padding:10px 17px;white-space:nowrap}.analyze-action svg{width:17px;height:17px}
 .style-selector{gap:8px}.style-selector label{margin:0;white-space:nowrap}.style-selector input{accent-color:#176275}.mentions-row{gap:6px}.mention-action{min-height:30px;font-size:.77rem;padding:6px 10px;background:#ffffff75;border-color:#cddde3;color:#526c77}.mention-action:hover{background:#e5f0f3;color:#124f60}
 .appreciation-editor{display:grid;grid-template-columns:minmax(0,1fr) 116px;align-items:stretch;gap:10px}.appreciation-editor .appreciation-output{min-height:120px;height:auto;resize:vertical;margin:0;line-height:1.65;font-size:.96rem;padding:12px!important}.copy-action{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;background:linear-gradient(145deg,#ffffffca,#d4e5e9a6);border:1px solid #ffffffeb;box-shadow:0 4px 16px #203d5010,inset 0 1px 0 white;color:#176275;min-height:70px;font-size:.79rem;line-height:1.3;text-align:center}.copy-action svg{width:22px;height:22px}.copy-action:hover:not(:disabled){background:linear-gradient(145deg,#eaf5f6,#c6dfe5);box-shadow:0 5px 14px #203d501c}.copy-action.copied{background:#dcefe5;color:#226753;border-color:#b2d8c3}
