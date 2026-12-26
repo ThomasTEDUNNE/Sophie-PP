@@ -113,19 +113,13 @@ const manualRows = ref([]);
 
 
 // --- MÉMOIRE DE CLASSE (Persiste entre les élèves) ---
-const storedMemory = loadClassMemory(); // Noms de matières seulement
-const savedMatieres = ref(storedMemory.matieres);
+const savedMatieres = ref(new Set());
 const savedIgnored = ref(new Set());
-const savedExcluded = ref(storedMemory.exclues); // Matières écartées avec toute leur ligne
-const savedSpecialites = ref(storedMemory.specialites); // Mémoire des spés
-watch([savedMatieres, savedSpecialites, savedExcluded], () => saveClassMemory({
-  matieres: savedMatieres.value, specialites: savedSpecialites.value, exclues: savedExcluded.value
-}), { deep: true });
+const savedSpecialites = ref(new Set()); // NOUVEAU : Mémoire des spés
 
 const clearMemory = () => {
   savedMatieres.value.clear();
   savedIgnored.value.clear();
-  savedExcluded.value.clear();
   savedSpecialites.value.clear(); // On vide aussi les spés
   parsedData.value.forEach(item => { item.isSpecialite = false; });
   manualRows.value.forEach(row => { row.memorized = false; });
@@ -135,7 +129,6 @@ const forgetRow = (row) => {
   row.memorized = false;
   savedMatieres.value.delete(row.text);
   savedIgnored.value.delete(row.text);
-  savedExcluded.value.delete(row.text);
   savedSpecialites.value.delete(row.text);
 };
 
@@ -175,73 +168,231 @@ const loadModels = async () => {
 };
 
 // L'envoi du bulletin reste déclenché uniquement par le bouton d'analyse.
-// --- LOGIQUE 1 : DÉCOUPE LOCALE (structure du bulletin + mémoire de classe) ---
-const missingSubjects = ref([]);
-const discardedTexts = ref([]);
+// --- LOGIQUE 1 : EXTRACTION & ANONYMISATION (AUTOMATIQUE DE BASE) ---
+const extractData = () => {
+  const text = rawText.value.trim();
+  if (!text) {
+    alert("Veuillez entrer du texte contenant un tableau.");
+    return;
+  }
 
-const classifyRawText = () => {
-  if (!rawText.value.trim()) { alert('Veuillez coller le texte du bulletin.'); return null; }
-  const rows = classifyBulletin(rawText.value, {
-    matieres: savedMatieres.value, ignored: savedIgnored.value, excluded: savedExcluded.value
+  let lines = text.split('\n')
+                  .map(line => line.trim())
+                  .filter(line => line && (!/^\d+$/.test(line) || /[a-zA-Z]/.test(line)));
+
+  const attributes = [];
+  const validPairs = [];
+
+  lines.forEach(line => {
+      if (/^M\.|^Mme/.test(line)) {
+          attributes.push("NOM");
+      } else if (/[a-zA-Z]/.test(line) && line.length <= 20) {
+          attributes.push("MATIERE");
+      } else if (/[a-zA-Z]/.test(line) && line.length > 20) {
+          attributes.push("APPRECIATION");
+      } else {
+          attributes.push("AUTRE");
+      }
   });
-  if (!rows.length) { alert("Aucune donnée valide n'a pu être extraite."); return null; }
-  return rows;
-};
 
-const showPairs = (rows) => {
-  const { pairs, missing } = buildPairs(rows, savedSpecialites.value);
-  if (!pairs.length) return false;
-  parsedData.value = pairs;
-  missingSubjects.value = missing;
-  // Seuls les textes écartés sans décision du professeur sont à signaler.
-  discardedTexts.value = [...new Set(rows.filter(r => !r.checked && !r.memorized && !r.silent).map(r => r.text))];
-  isManualMode.value = false;
+  let i = 0;
+  while (i < lines.length) {
+      if (attributes[i] === "MATIERE") {
+          let matiere = lines[i];
+          let j = i + 1;
+
+          while (j < lines.length && attributes[j] !== "MATIERE") {
+              if (attributes[j] === "APPRECIATION") {
+                  
+                  if (
+                    matiere.endsWith('*') || 
+                    lines[j].includes("Le service ne sera pas imprimé") ||
+                    lines[j].includes("Tout réduire / Tout déployer")
+                  ) {
+                      // Ignoré
+                  } else {
+                      // Correction EMC : On cible au moins 2 lettres après le titre civil
+                      let anonymizedApp = lines[j].replace(/(M\.|Mme)\s+[A-ZÀ-ÖØ-Þ\-\']{2,}/g, '[PROFESSEUR]');
+                      validPairs.push({ matiere: matiere, appreciation: anonymizedApp, isSpecialite: savedSpecialites.value.has(matiere) });
+                  }
+                  
+              }
+              j++;
+          }
+          i = j;
+      } else {
+          i++;
+      }
+  }
+
+  parsedData.value = validPairs;
   showExtractedData.value = true;
   analysisResult.value = null;
+// Défilement fluide vers la section de validation
   nextTick(() => {
-    document.getElementById('validation-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const section = document.getElementById('validation-section');
+    if (section) {
+      section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   });
-  return true;
 };
 
-const openCorrection = (rows) => {
-  manualRows.value = rows;
+// --- LOGIQUE 1B : PRÉ-TRI ET PRÉPARATION (MANUEL) ---
+const prepareManualMode = () => {
+  const text = rawText.value.trim();
+  if (!text) { alert("Veuillez entrer du texte."); return; }
+
+  let lines = text.split('\n').map(line => line.trim());
+  let processedRows = [];
+
+  lines.forEach(line => {
+    if (!line) return;
+
+    if (/^\d+(?:[.,]\d+)?$/.test(line) && !/[a-zA-Z]/.test(line)) return;
+    if (line.includes('*')) return;
+
+    // Correction EMC : Exclusion sécurisée
+    if (/^(M\.|Mme|Mlle)\s+[A-Z]{2,}/.test(line) || 
+        line.includes("Le service ne sera pas imprimé") || 
+        line.includes("Tout réduire")) {
+      return; 
+    }
+
+    let cleanText = line.replace(/(^|\s)(M\.|Mme|Mlle)\s+[A-ZÀ-ÖØ-Þ\-\']{2,}/g, '$1[PROFESSEUR]');
+
+    let guessedType = cleanText.length <= 25 ? 'matiere' : 'appreciation';
+    let isChecked = true;
+    let isMemorized = false;
+
+    if (savedMatieres.value.has(cleanText)) {
+      guessedType = 'matiere';
+      isChecked = true;
+      isMemorized = true;
+    } else if (savedIgnored.value.has(cleanText)) {
+      isChecked = false;
+      isMemorized = true;
+    }
+
+    processedRows.push({
+      text: cleanText,
+      type: guessedType,
+      checked: isChecked,
+      memorized: isMemorized
+    });
+  });
+
+  if (processedRows.length === 0) {
+    alert("Aucune donnée valide n'a pu être extraite.");
+    return;
+  }
+
+  manualRows.value = processedRows;
   isManualMode.value = true;
   showExtractedData.value = false;
 };
 
-const extractData = () => {
-  const rows = classifyRawText();
-  // Structure non reconnue : on propose directement la correction plutôt qu'un résultat vide.
-  if (rows && !showPairs(rows)) {
-    openCorrection(rows);
-    if (!rows.some(r => r.type === 'appreciation')) alert('Les matières sont reconnues, mais ce bulletin ne contient aucune appréciation.');
-  }
-};
-
-// --- LOGIQUE 1B : CORRECTION MANUELLE ---
-const prepareManualMode = () => {
-  const rows = classifyRawText();
-  if (rows) openCorrection(rows);
-};
-
-// --- LOGIQUE 1C : VALIDATION ET MÉMOIRE DE CLASSE ---
+// --- LOGIQUE 1C : RECONSTRUCTION ET SAUVEGARDE EN MÉMOIRE ---
 const validateManualMode = () => {
-  const rows = manualRows.value.map(row => ({ ...row, doubt: false }));
-  if (!buildPairs(rows).pairs.length) { alert('Indiquez au moins une matière et son appréciation.'); return; }
-  rows.forEach(row => {
-    for (const memory of [savedMatieres, savedIgnored, savedExcluded]) memory.value.delete(row.text);
+  const validPairs = [];
+  let currentMatiere = "Matière inconnue";
+
+  manualRows.value.forEach(row => {
+    if (!row.checked) {
+      savedIgnored.value.add(row.text);
+      savedMatieres.value.delete(row.text);
+      return;
+    }
+
+    savedIgnored.value.delete(row.text);
+    if (row.type === 'matiere') {
+      savedMatieres.value.add(row.text);
+      currentMatiere = row.text;
+    } else if (row.type === 'appreciation') {
+      savedMatieres.value.delete(row.text);
+      if (validPairs.length > 0 && validPairs[validPairs.length - 1].matiere === currentMatiere) {
+        validPairs[validPairs.length - 1].appreciation += " " + row.text;
+      } else {
+        validPairs.push({
+          matiere: currentMatiere,
+          appreciation: row.text,
+          isSpecialite: savedSpecialites.value.has(currentMatiere)
+        });
+      }
+    }
   });
-  rows.forEach(row => {
-    if (row.type === 'matiere') (row.checked ? savedMatieres : savedExcluded).value.add(row.text);
-    else if (!row.checked) savedIgnored.value.add(row.text);
-    row.memorized = row.type === 'matiere' || !row.checked;
+
+  parsedData.value = validPairs;
+  showExtractedData.value = true;
+  analysisResult.value = null;
+  isManualMode.value = false; 
+  nextTick(() => {
+    const section = document.getElementById('validation-section');
+    if (section) {
+      section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   });
-  showPairs(rows);
 };
 
-// Le nom saisi est masqué dans l'aperçu et dans les données envoyées à l'IA.
-const maskedAppreciation = (item) => typeAnalyse.value === 'Classe' ? item.appreciation : maskStudent(item.appreciation, targetName.value);
+// --- LOGIQUE 1D : EXTRACTION AUTOMATIQUE (VIA MÉMOIRE MANUELLE) ---
+const extractDataWithMemory = () => {
+  const text = rawText.value.trim();
+  if (!text) { alert("Veuillez entrer du texte."); return; }
+
+  let lines = text.split('\n').map(line => line.trim());
+  const validPairs = [];
+  let currentMatiere = "Matière inconnue";
+
+  lines.forEach(line => {
+    if (!line) return;
+
+    if (/^\d+(?:[.,]\d+)?$/.test(line) && !/[a-zA-Z]/.test(line)) return;
+    if (line.includes('*')) return;
+    if (/^(M\.|Mme|Mlle)\s+[A-Z]{2,}/.test(line) || 
+        line.includes("Le service ne sera pas imprimé") || 
+        line.includes("Tout réduire")) {
+      return; 
+    }
+
+    let cleanText = line.replace(/(^|\s)(M\.|Mme|Mlle)\s+[A-ZÀ-ÖØ-Þ\-\']{2,}/g, '$1[PROFESSEUR]');
+
+    if (savedIgnored.value.has(cleanText)) return;
+
+    let type = cleanText.length <= 25 ? 'matiere' : 'appreciation';
+    if (savedMatieres.value.has(cleanText)) {
+      type = 'matiere';
+    }
+
+    if (type === 'matiere') {
+      currentMatiere = cleanText;
+    } else {
+      if (validPairs.length > 0 && validPairs[validPairs.length - 1].matiere === currentMatiere) {
+        validPairs[validPairs.length - 1].appreciation += " " + cleanText;
+      } else {
+        validPairs.push({
+          matiere: currentMatiere,
+          appreciation: cleanText,
+          isSpecialite: savedSpecialites.value.has(currentMatiere)
+        });
+      }
+    }
+  });
+
+  if (validPairs.length === 0) {
+    alert("Aucune donnée n'a pu être extraite.");
+    return;
+  }
+
+  parsedData.value = validPairs;
+  showExtractedData.value = true;
+  analysisResult.value = null;
+
+  nextTick(() => {
+    const section = document.getElementById('validation-section');
+    if (section) {
+      section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+};
 
 // --- LOGIQUE 2 : APPEL API GEMINI ---
 const runGeminiAnalysis = async () => {
@@ -290,6 +441,119 @@ const addMention = (mention) => {
   if (!customAppreciation.value.includes(mention)) {
     customAppreciation.value = `${customAppreciation.value.trim()} ${mention}`;
   }
+};
+
+// --- BÊTA : NOUVELLE DÉCOUPE, À COMPARER AVEC LA VERSION STABLE ---
+// Désactivée par défaut. Tout ce bloc est indépendant de la découpe stable, mémoire comprise.
+const beta = ref(false);
+try { beta.value = localStorage.getItem('sophie.pp.beta') === '1'; } catch {}
+const storedMemory = loadClassMemory(); // Noms de matières seulement
+const betaMatieres = ref(storedMemory.matieres);
+const betaIgnored = ref(new Set());
+const betaExcluded = ref(storedMemory.exclues);
+const betaSpecialites = ref(storedMemory.specialites);
+watch([betaMatieres, betaSpecialites, betaExcluded], () => saveClassMemory({
+  matieres: betaMatieres.value, specialites: betaSpecialites.value, exclues: betaExcluded.value
+}), { deep: true });
+const hasBetaMemory = computed(() => [betaMatieres, betaIgnored, betaExcluded, betaSpecialites].some(m => m.value.size > 0));
+
+const clearMemoryBeta = () => {
+  for (const memory of [betaMatieres, betaIgnored, betaExcluded, betaSpecialites]) memory.value.clear();
+  parsedData.value.forEach(item => { item.isSpecialite = false; });
+  manualRows.value.forEach(row => { row.memorized = false; });
+  alert('Mémoire de la découpe bêta effacée ! Prêt pour une nouvelle classe.');
+};
+const forgetRowBeta = (row) => {
+  row.memorized = false;
+  for (const memory of [betaMatieres, betaIgnored, betaExcluded, betaSpecialites]) memory.value.delete(row.text);
+};
+const updateSpecialiteMemoryBeta = (item) => {
+  if (item.isSpecialite) betaSpecialites.value.add(item.matiere);
+  else betaSpecialites.value.delete(item.matiere);
+};
+
+const missingSubjects = ref([]);
+const discardedTexts = ref([]);
+
+const classifyRawText = () => {
+  if (!rawText.value.trim()) { alert('Veuillez coller le texte du bulletin.'); return null; }
+  const rows = classifyBulletin(rawText.value, {
+    matieres: betaMatieres.value, ignored: betaIgnored.value, excluded: betaExcluded.value
+  });
+  if (!rows.length) { alert("Aucune donnée valide n'a pu être extraite."); return null; }
+  return rows;
+};
+
+const showPairs = (rows) => {
+  const { pairs, missing } = buildPairs(rows, betaSpecialites.value);
+  if (!pairs.length) return false;
+  parsedData.value = pairs;
+  missingSubjects.value = missing;
+  // Seuls les textes écartés sans décision du professeur sont à signaler.
+  discardedTexts.value = [...new Set(rows.filter(r => !r.checked && !r.memorized && !r.silent).map(r => r.text))];
+  isManualMode.value = false;
+  showExtractedData.value = true;
+  analysisResult.value = null;
+  nextTick(() => {
+    document.getElementById('validation-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  return true;
+};
+
+const openCorrection = (rows) => {
+  manualRows.value = rows;
+  isManualMode.value = true;
+  showExtractedData.value = false;
+};
+
+const extractDataBeta = () => {
+  const rows = classifyRawText();
+  // Structure non reconnue : on propose directement la correction plutôt qu'un résultat vide.
+  if (rows && !showPairs(rows)) {
+    openCorrection(rows);
+    if (!rows.some(r => r.type === 'appreciation')) alert('Les matières sont reconnues, mais ce bulletin ne contient aucune appréciation.');
+  }
+};
+
+// --- BÊTA : CORRECTION MANUELLE ---
+const prepareManualModeBeta = () => {
+  const rows = classifyRawText();
+  if (rows) openCorrection(rows);
+};
+
+// --- BÊTA : VALIDATION ET MÉMOIRE DE CLASSE ---
+const validateManualModeBeta = () => {
+  const rows = manualRows.value.map(row => ({ ...row, doubt: false }));
+  if (!buildPairs(rows).pairs.length) { alert('Indiquez au moins une matière et son appréciation.'); return; }
+  rows.forEach(row => {
+    for (const memory of [betaMatieres, betaIgnored, betaExcluded]) memory.value.delete(row.text);
+  });
+  rows.forEach(row => {
+    if (row.type === 'matiere') (row.checked ? betaMatieres : betaExcluded).value.add(row.text);
+    else if (!row.checked) betaIgnored.value.add(row.text);
+    row.memorized = row.type === 'matiere' || !row.checked;
+  });
+  showPairs(rows);
+};
+
+// Le nom saisi est masqué dans l'aperçu et dans les données envoyées à l'IA.
+const maskedAppreciation = (item) => !beta.value || typeAnalyse.value === 'Classe' ? item.appreciation : maskStudent(item.appreciation, targetName.value);
+
+// Bascule stable / bêta : le texte collé est conservé et redécoupé pour comparer.
+const toggleBeta = () => {
+  if (loading.value) return;
+  if (analysisResult.value && !confirm('Changer de découpe effacera l’analyse affichée. Le texte collé est conservé. Continuer ?')) return;
+  const recut = parsedData.value.length > 0 || isManualMode.value;
+  beta.value = !beta.value;
+  try { localStorage.setItem('sophie.pp.beta', beta.value ? '1' : '0'); } catch {}
+  parsedData.value = [];
+  manualRows.value = [];
+  missingSubjects.value = [];
+  discardedTexts.value = [];
+  analysisResult.value = null;
+  customAppreciation.value = '';
+  isManualMode.value = false;
+  if (recut && rawText.value.trim()) (beta.value ? extractDataBeta : extractData)();
 };
 
 // --- LOGIQUE 3 : PRÉVISUALISATION MATRICE ---
@@ -492,7 +756,7 @@ const resetAll = () => {
   <div class="app-container">
     <header class="app-banner">
       <img src="/sophie-logo.svg" alt="Logo SOPHIE" class="app-logo" />
-      <div class="banner-copy"><h1>SOPHIE PP</h1><p>Système Optimisé Pour Harmoniser les Interactions Éducatives</p></div><div class="banner-meta"><span>PROFESSEUR PRINCIPAL · V0.3.8</span><nav class="banner-links" aria-label="Aide et installation"><button v-if="!installed" @click="installApp" class="banner-install">Installer</button><a href="https://drive.google.com/file/d/1XOz-qY7tRsDpbQAs8dUwY10certqZkrK/view?usp=sharing" target="_blank" rel="noopener noreferrer">Guide d’utilisation</a><a href="mailto:thomas.te-dunne@ac-poitiers.fr">Assistance</a></nav></div>
+      <div class="banner-copy"><h1>SOPHIE PP</h1><p>Système Optimisé Pour Harmoniser les Interactions Éducatives</p></div><div class="banner-meta"><span>PROFESSEUR PRINCIPAL · V0.3.9</span><nav class="banner-links" aria-label="Aide et installation"><button type="button" role="switch" :aria-checked="beta" @click="toggleBeta" :disabled="loading" class="beta-switch" :class="{ active: beta }" title="Essayer la nouvelle découpe ou revenir à la version stable">Bêta {{ beta ? 'activée' : 'désactivée' }}</button><button v-if="!installed" @click="installApp" class="banner-install">Installer</button><a href="https://drive.google.com/file/d/1XOz-qY7tRsDpbQAs8dUwY10certqZkrK/view?usp=sharing" target="_blank" rel="noopener noreferrer">Guide d’utilisation</a><a href="mailto:thomas.te-dunne@ac-poitiers.fr">Assistance</a></nav></div>
     </header>
     <div v-if="offline" class="offline-notice" role="status">Mode hors connexion : la découpe et les outils locaux restent disponibles. La connexion IA nécessite Internet.</div>
     <Transition name="connection-toast"><div v-if="connectionToast" class="connected-toast" role="status"><span class="connection-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span><div><strong>IA connectée</strong><small>Configuration terminée</small></div><button @click="connectionToast=false" type="button" aria-label="Fermer la notification">×</button></div></Transition>
@@ -567,17 +831,33 @@ const resetAll = () => {
             
           </div>
           <textarea v-model="rawText" placeholder="Collez ici le texte brut du bulletin..."></textarea>
+          <template v-if="beta">
           <label for="student-name" class="student-label">{{ typeAnalyse === 'Classe' ? 'Nom de la classe (facultatif)' : 'Prénom et nom de l’élève (facultatif) : masqués avant l’envoi à l’IA' }}</label>
           <input id="student-name" type="text" v-model="targetName" autocomplete="off" class="student-input" />
+          </template>
           
 <div class="tools-box">
-            <div class="tools-heading"><span class="tools-box-title">Découpage et mémoire de classe</span><button v-if="savedMatieres.size || savedIgnored.size || savedExcluded.size || savedSpecialites.size" @click="clearMemory" class="text-action memory-reset" title="Effacer l’historique des matières de cette classe">Réinitialiser la mémoire</button></div>
+            <div class="tools-heading"><span class="tools-box-title">Découpage et mémoire de classe</span><button v-if="beta ? hasBetaMemory : (savedMatieres.size || savedIgnored.size || savedSpecialites.size)" @click="beta ? clearMemoryBeta() : clearMemory()" class="text-action memory-reset" title="Effacer l’historique des matières de cette classe">Réinitialiser la mémoire</button></div>
             
-            <p class="tool-hint">Notes, classements et noms des professeurs sont retirés sur votre ordinateur. Si besoin, corrigez la découpe sur le premier bulletin : vos choix sont réappliqués automatiquement à toute la classe. Les matières et spécialités restent mémorisées sur cet appareil ; réinitialisez la mémoire en changeant de classe.</p>
+            <p v-if="beta" class="tool-hint">Notes, classements et noms des professeurs sont retirés sur votre ordinateur. Si besoin, corrigez la découpe sur le premier bulletin : vos choix sont réappliqués automatiquement à toute la classe. Les matières et spécialités restent mémorisées sur cet appareil ; réinitialisez la mémoire en changeant de classe.</p>
+            <p v-else class="tool-hint">Commencez par la découpe automatique. Ajustez manuellement si nécessaire ; vos choix restent en mémoire pour les bulletins suivants.</p>
 
-            <div class="actions-row" style="margin-bottom: 0; flex-wrap: wrap;">
-              <button @click="extractData" class="btn-primary">Découper le bulletin</button>
-              <button @click="prepareManualMode" class="btn-outline">Corriger la découpe</button>
+            <div v-if="beta" class="actions-row" style="margin-bottom: 0; flex-wrap: wrap;">
+              <button @click="extractDataBeta" class="btn-primary">Découper le bulletin</button>
+              <button @click="prepareManualModeBeta" class="btn-outline">Corriger la découpe</button>
+            </div>
+            <div v-else class="actions-row" style="margin-bottom: 0; flex-wrap: wrap;">
+              <button @click="extractData" class="btn-primary">Découpe automatique</button>
+              <button @click="prepareManualMode" class="btn-outline">Découpe manuelle</button>
+              
+              <button 
+                v-if="savedMatieres.size > 0 || savedIgnored.size > 0 || savedSpecialites.size > 0" 
+                @click="extractDataWithMemory" 
+                class="btn-success">
+                Découpe via mémoire
+              </button>
+
+              
             </div>
           </div>
         </section>
@@ -588,11 +868,12 @@ const resetAll = () => {
             <h3 style="margin: 0;">Ajustement manuel</h3>
             <div style="display: flex; gap: 10px;">
               <button @click="isManualMode = false" class="btn-secondary" style="width: auto;">Annuler</button>
-              <button @click="validateManualMode" class="btn-success">Confirmer les choix</button>
+              <button v-if="beta" @click="validateManualModeBeta" class="btn-success">Confirmer les choix</button>
+              <button v-else @click="validateManualMode" class="btn-success">Confirmer les choix</button>
             </div>
           </div>
 
-          <p class="specialty-hint">Décochez ce qui ne doit pas être transmis (compétences, par exemple). Décocher une matière écarte toute sa ligne. Si un texte a été pris à tort pour une matière, changez sa nature en « Appréciation ».</p>
+          <p v-if="beta" class="specialty-hint">Décochez ce qui ne doit pas être transmis (compétences, par exemple). Décocher une matière écarte toute sa ligne. Si un texte a été pris à tort pour une matière, changez sa nature en « Appréciation ».</p>
           <div class="table-wrapper" style="max-height: 500px; overflow-y: auto; position: relative;">
             <table>
               <thead>
@@ -606,10 +887,10 @@ const resetAll = () => {
                 <tr v-for="(row, idx) in manualRows" :key="idx" :style="!row.checked ? 'opacity: 0.4; text-decoration: line-through;' : ''">
                   <td style="text-align: center;">
                     <input type="checkbox" v-model="row.checked" />
-                    <button v-if="row.memorized" @click="forgetRow(row)" title="Oublier ce choix définitivement" class="text-action forget-action">Oublier</button>
+                    <button v-if="row.memorized" @click="beta ? forgetRowBeta(row) : forgetRow(row)" title="Oublier ce choix définitivement" class="text-action forget-action">Oublier</button>
                   </td>
                   <td>
-                    <select v-model="row.type">
+                    <select v-model="row.type" :disabled="!beta && !row.checked">
                       <option value="matiere">Matière</option>
                       <option value="appreciation">Appréciation</option>
                     </select>
@@ -633,10 +914,10 @@ const resetAll = () => {
           </div>
           
           <div v-if="showExtractedData">
-            <div v-if="missingSubjects.length || discardedTexts.length" class="cut-warning" role="status">
+            <div v-if="beta && (missingSubjects.length || discardedTexts.length)" class="cut-warning" role="status">
               <p v-if="missingSubjects.length"><strong>Sans appréciation, non transmis :</strong> {{ missingSubjects.join(', ') }}</p>
               <details v-if="discardedTexts.length"><summary>{{ discardedTexts.length }} texte(s) écarté(s) à contrôler</summary><ul><li v-for="text in discardedTexts" :key="text">{{ text }}</li></ul></details>
-              <button @click="prepareManualMode" class="text-action">Corriger la découpe</button>
+              <button @click="prepareManualModeBeta" class="text-action">Corriger la découpe</button>
             </div>
             <p class="specialty-hint">Cochez les enseignements de spécialité : ils auront davantage de poids dans la synthèse, sans exclure les autres matières.</p>
 
@@ -655,7 +936,7 @@ const resetAll = () => {
                     <td style="text-align: center;">
                       <input type="checkbox" 
                       v-model="item.isSpecialite" 
-                      @change="updateSpecialiteMemory(item)" 
+                      @change="beta ? updateSpecialiteMemoryBeta(item) : updateSpecialiteMemory(item)" 
                       style="transform: scale(1.3); cursor: pointer;" 
                       title="Marquer comme Spécialité"/>
                     </td>
@@ -926,6 +1207,7 @@ textarea{line-height:1.55}.sidebar textarea{font-family:inherit!important}.sideb
 .config-collapsed .sidebar{flex-basis:48px;width:48px;padding:12px 8px;min-height:101px}.config-rail{display:flex;flex-direction:column;align-items:center;gap:15px;padding-top:36px;color:#527682}.config-rail svg{width:22px;height:22px}.rail-dot{width:8px;height:8px;border-radius:50%;background:#a2afb8;box-shadow:0 0 0 3px #ffffff90}.rail-dot.connected{background:#39876c}.rail-dot.failed{background:#bb5960}
 .card{min-width:0}.work-fieldset{gap:16px}.app-banner{box-shadow:0 12px 35px #203d5030,inset 0 1px 0 #ffffff46}.app-logo{box-shadow:0 5px 16px #0e334a36}
 .text-action{padding:4px 0!important;min-height:26px;width:auto!important;font-size:.76rem!important;font-weight:600;background:none!important;border:0!important;box-shadow:none!important;color:#55747f;cursor:pointer}.text-action:hover:not(:disabled){color:#124f60;text-decoration:underline;text-underline-offset:3px}.reset-session{display:block;color:#805457}.tools-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}.tools-box-title{margin:0;font-size:.78rem;letter-spacing:.07em}.tool-hint{margin:8px 0 13px;color:var(--muted);font-size:.82rem;line-height:1.55}.memory-reset{color:#7a595e}.forget-action{margin-left:8px}.memory-label{display:inline-block;font-size:.71rem;font-weight:600;color:#52727e;background:#dcebef;padding:3px 6px;border-radius:6px;margin-left:6px}
+.banner-links .beta-switch{border:1px dashed #ffffff90;border-radius:14px;padding:4px 11px;background:transparent;color:#fff;font:inherit;cursor:pointer;width:auto;min-height:0}.banner-links .beta-switch.active{background:#f8ead0;border:1px solid #f8ead0;color:#6b4a12;font-weight:650}.banner-links .beta-switch:disabled{opacity:.55;cursor:default}
 .student-label{display:block;margin:12px 0 5px;font-size:.82rem}.student-input{width:100%;max-width:440px;box-sizing:border-box;margin-bottom:12px;padding:9px 11px;border:1px solid #c5d6dd;border-radius:9px;background:#ffffffd9;font:inherit;font-size:.88rem}.prof-names{display:block;font-size:.74rem;font-weight:400;opacity:.75}.check-label{display:inline-block;margin-left:7px;padding:1px 7px;border-radius:8px;background:#f8ead0;color:#80550f;font-size:.7rem;font-weight:650}.cut-warning{margin:0 0 10px;padding:9px 11px;background:#fbf3e2;border:1px solid #ecd9b0;border-radius:9px;color:#6b4a12;font-size:.81rem;line-height:1.5}.cut-warning p{margin:0 0 4px}.cut-warning ul{margin:5px 0;padding-left:20px}
 .specialty-hint{margin:0 0 10px;padding:9px 11px;background:#dfecef80;border:1px solid #ffffffc0;border-radius:9px;color:#416575;font-size:.81rem;line-height:1.5}.analysis-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:16px;padding-top:14px;border-top:1px solid #cbdce3}.radio-group{display:inline-flex;gap:4px;flex-wrap:wrap;padding:4px;border:1px solid #ffffffdb;background:#deeaee90;border-radius:12px}.radio-group label{display:flex;align-items:center;gap:6px;margin:0;padding:8px 11px;font-size:.84rem;font-weight:550;border:1px solid transparent;border-radius:8px;white-space:nowrap;cursor:pointer}.radio-group label:has(input:checked){background:#ffffffdb;box-shadow:0 2px 6px #203d5015;border-color:#fff;color:#155a6d;font-weight:650}.radio-group input{accent-color:#176275;margin:0}.analyze-action{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:42px;padding:10px 17px;white-space:nowrap}.analyze-action svg{width:17px;height:17px}
 .style-selector{gap:8px}.style-selector label{margin:0;white-space:nowrap}.style-selector input{accent-color:#176275}.mentions-row{gap:6px}.mention-action{min-height:30px;font-size:.77rem;padding:6px 10px;background:#ffffff75;border-color:#cddde3;color:#526c77}.mention-action:hover{background:#e5f0f3;color:#124f60}

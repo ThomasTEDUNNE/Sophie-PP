@@ -1,0 +1,20 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import {classifyBulletin,buildPairs,maskStudent} from '../src/decoupe.js';
+import {loadClassMemory,saveClassMemory} from '../src/memoire.js';
+const source=readFileSync(new URL('../src/App.vue',import.meta.url),'utf8');
+function setup(text='',active=true){
+  const code=source.slice(source.indexOf('// --- BÊTA : NOUVELLE'),source.indexOf('// --- LOGIQUE 3 :'));
+  const ref=value=>({value}),calls=[];
+  const ctx=vm.createContext({ref,computed:f=>({get value(){return f();}}),watch:()=>{},Set,alert:()=>{},confirm:()=>true,nextTick:()=>{},localStorage:{getItem:()=>active?'1':null,setItem:()=>{}},classifyBulletin,buildPairs,maskStudent,saveClassMemory,loadClassMemory:()=>loadClassMemory({getItem:()=>null}),calls,extractData:()=>calls.push('stable'),loading:ref(false),customAppreciation:ref(''),typeAnalyse:ref('Élève'),targetName:ref(''),rawText:ref(text),parsedData:ref([]),manualRows:ref([]),showExtractedData:ref(false),analysisResult:ref(null),isManualMode:ref(false)});
+  vm.runInContext(code+'\nObject.assign(globalThis,{beta,toggleBeta,extractDataBeta,prepareManualModeBeta,validateManualModeBeta,maskedAppreciation});',ctx);
+  return ctx;
+}
+test('corriger une fois suffit : compétences ignorées et matière écartée au bulletin suivant',()=>{const c=setup('Français\nMme FICTIVE\nLecture cursive\nBon trimestre.\nVie scolaire\nM. EXEMPLE\nTrès bon comportement.');c.extractDataBeta();assert.equal(c.parsedData.value[0].aVerifier,true);c.prepareManualModeBeta();c.manualRows.value.find(r=>r.text==='Vie scolaire').checked=false;c.validateManualModeBeta();assert.equal(c.parsedData.value.length,1);c.rawText.value='Français\nMme FICTIVE\nLecture cursive\nTravail à approfondir.\nVie scolaire\nM. EXEMPLE\nBon comportement.';c.extractDataBeta();assert.deepEqual(Array.from(c.parsedData.value,p=>[p.matiere,p.appreciation,p.aVerifier]),[['Français','Travail à approfondir.',false]]);});
+test('le nom de l’élève est masqué dans les données envoyées',()=>{assert.match(source,/appreciation:maskedAppreciation\(item\)/);const c=setup();c.targetName.value='Lucas';assert.equal(c.maskedAppreciation({appreciation:'Lucas progresse.'}),'[ÉLÈVE] progresse.');});
+test('mémoire persistante : matières et spécialités seulement, effaçable, stockage abîmé toléré',()=>{const data=new Map(),storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};saveClassMemory({matieres:new Set(['Français','x'.repeat(61)]),specialites:new Set(['Innov. technol.']),exclues:new Set(['Vie scolaire']),ignored:new Set(['Texte sur un élève'])},storage);assert.doesNotMatch([...data.values()].join(),/élève/);const m=loadClassMemory(storage);assert.deepEqual([[...m.matieres],[...m.specialites],[...m.exclues]],[['Français'],['Innov. technol.'],['Vie scolaire']]);saveClassMemory({matieres:new Set(),specialites:new Set(),exclues:new Set()},storage);assert.equal(data.size,0);data.set('sophie.pp.classe','{abîmé');assert.equal(loadClassMemory(storage).matieres.size,0);});
+test('les noms des professeurs ne sont jamais dans les données envoyées',()=>{const line=source.split('\n').find(l=>l.includes('const data = parsedData.value.map'));assert.ok(line);assert.doesNotMatch(line,/prof|\.\.\.item/);});
+test('bêta désactivée par défaut : aucun masquage ajouté à la version stable',()=>{const c=setup('',false);assert.equal(c.beta.value,false);c.targetName.value='Lucas';assert.equal(c.maskedAppreciation({appreciation:'Lucas progresse.'}),'Lucas progresse.');});
+test('bascule : texte conservé et redécoupé avec l’autre version',()=>{const c=setup('Français\nMme FICTIVE\nBon trimestre.',false);c.toggleBeta();assert.equal(c.parsedData.value.length,0);c.toggleBeta();c.parsedData.value=[{matiere:'x'}];c.toggleBeta();assert.equal(c.beta.value,true);assert.equal(c.parsedData.value[0].matiere,'Français');c.toggleBeta();assert.deepEqual(Array.from(c.calls),['stable']);assert.match(c.rawText.value,/Bon trimestre/);});
