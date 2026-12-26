@@ -415,6 +415,8 @@ const runGeminiAnalysis = async () => {
     );
     updateAppreciationText();
     showExtractedData.value = false;
+    connectionToast.value = false; // Ne pas masquer la barre d'export
+    nextTick(() => document.getElementById('result-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   } catch (error) {
     if (!controller.signal.aborted) {
       if (error?.status === 503) {
@@ -756,7 +758,7 @@ const resetAll = () => {
   <div class="app-container">
     <header class="app-banner">
       <img src="/sophie-logo.svg" alt="Logo SOPHIE" class="app-logo" />
-      <div class="banner-copy"><h1>SOPHIE PP</h1><p>Système Optimisé Pour Harmoniser les Interactions Éducatives</p></div><div class="banner-meta"><span>PROFESSEUR PRINCIPAL · V0.3.9</span><nav class="banner-links" aria-label="Aide et installation"><button type="button" role="switch" :aria-checked="beta" @click="toggleBeta" :disabled="loading" class="beta-switch" :class="{ active: beta }" title="Essayer la nouvelle découpe ou revenir à la version stable">Bêta {{ beta ? 'activée' : 'désactivée' }}</button><button v-if="!installed" @click="installApp" class="banner-install">Installer</button><a href="https://drive.google.com/file/d/1XOz-qY7tRsDpbQAs8dUwY10certqZkrK/view?usp=sharing" target="_blank" rel="noopener noreferrer">Guide d’utilisation</a><a href="mailto:thomas.te-dunne@ac-poitiers.fr">Assistance</a></nav></div>
+      <div class="banner-copy"><h1>SOPHIE PP</h1><p>Système Optimisé Pour Harmoniser les Interactions Éducatives</p></div><div class="banner-meta"><span>PROFESSEUR PRINCIPAL · V0.3.10</span><nav class="banner-links" aria-label="Aide et installation"><button type="button" role="switch" :aria-checked="beta" @click="toggleBeta" :disabled="loading" class="beta-switch" :class="{ active: beta }" title="Essayer la nouvelle découpe ou revenir à la version stable">Bêta {{ beta ? 'activée' : 'désactivée' }}</button><button v-if="!installed" @click="installApp" class="banner-install">Installer</button><a href="https://drive.google.com/file/d/1XOz-qY7tRsDpbQAs8dUwY10certqZkrK/view?usp=sharing" target="_blank" rel="noopener noreferrer">Guide d’utilisation</a><a href="mailto:thomas.te-dunne@ac-poitiers.fr">Assistance</a></nav></div>
     </header>
     <div v-if="offline" class="offline-notice" role="status">Mode hors connexion : la découpe et les outils locaux restent disponibles. La connexion IA nécessite Internet.</div>
     <Transition name="connection-toast"><div v-if="connectionToast" class="connected-toast" role="status"><span class="connection-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span><div><strong>IA connectée</strong><small>Configuration terminée</small></div><button @click="connectionToast=false" type="button" aria-label="Fermer la notification">×</button></div></Transition>
@@ -972,7 +974,7 @@ const resetAll = () => {
           </div>
         </section>
 
-<section v-if="analysisResult && !isManualMode" class="card">
+<section id="result-section" v-if="analysisResult && !isManualMode" class="card">
           <h3>3. Analyse et restitution</h3>
           
           <div style="margin-bottom: 30px;">
@@ -998,6 +1000,15 @@ const resetAll = () => {
                 <span>{{ isCopied ? 'Copié !' : 'Copier le texte' }}</span>
               </button>
             </div>
+          </div>
+
+          <!-- Une seule barre : au-dessus de la matrice, elle reste visible pendant le défilement. -->
+          <div class="export-zone export-bar" role="group" aria-label="Exporter et continuer">
+            <label class="export-name" for="export-name"><span>{{ typeAnalyse === 'Classe' ? 'Bilan de la classe' : 'Bilan de l’élève' }}</span>
+              <input id="export-name" type="text" v-model="targetName" autocomplete="off" :placeholder="typeAnalyse === 'Classe' ? 'Nom de la classe (ex: 3ème A)' : 'Nom de l\'élève'" />
+            </label>
+            <button @click="downloadPDF" class="btn-pdf">Télécharger le PDF</button>
+            <button @click="nextStudent" class="btn-secondary" title="Passer au bulletin suivant en gardant la mémoire">Élève suivant</button>
           </div>
 
           <div>
@@ -1038,14 +1049,6 @@ const resetAll = () => {
                 </tbody>
               </table>
             </div>
-          </div>
-
-          <div class="export-zone" style="margin-top: 30px; padding-top: 15px; border-top: 1px solid #eee;">
-            <input type="text" v-model="targetName" :placeholder="typeAnalyse === 'Classe' ? 'Nom de la classe (ex: 3ème A)' : 'Nom de l\'élève'" style="flex: 1; max-width: 400px;" />
-            <button @click="downloadPDF" class="btn-pdf">Télécharger le PDF</button>
-            <button @click="nextStudent" class="btn-secondary" style="width: auto;" title="Passer au bulletin suivant en gardant la mémoire">
-              Élève suivant
-            </button>
           </div>
         </section>
       </fieldset></main>
@@ -1213,6 +1216,8 @@ textarea{line-height:1.55}.sidebar textarea{font-family:inherit!important}.sideb
 .style-selector{gap:8px}.style-selector label{margin:0;white-space:nowrap}.style-selector input{accent-color:#176275}.mentions-row{gap:6px}.mention-action{min-height:30px;font-size:.77rem;padding:6px 10px;background:#ffffff75;border-color:#cddde3;color:#526c77}.mention-action:hover{background:#e5f0f3;color:#124f60}
 .appreciation-editor{display:grid;grid-template-columns:minmax(0,1fr) 116px;align-items:stretch;gap:10px}.appreciation-editor .appreciation-output{min-height:120px;height:auto;resize:vertical;margin:0;line-height:1.65;font-size:.96rem;padding:12px!important}.copy-action{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;background:linear-gradient(145deg,#ffffffca,#d4e5e9a6);border:1px solid #ffffffeb;box-shadow:0 4px 16px #203d5010,inset 0 1px 0 white;color:#176275;min-height:70px;font-size:.79rem;line-height:1.3;text-align:center}.copy-action svg{width:22px;height:22px}.copy-action:hover:not(:disabled){background:linear-gradient(145deg,#eaf5f6,#c6dfe5);box-shadow:0 5px 14px #203d501c}.copy-action.copied{background:#dcefe5;color:#226753;border-color:#b2d8c3}
 .status-label{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;font-weight:650;white-space:nowrap}.status-label:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}.status-label.positive{color:#287453}.status-label.negative{color:#a34850}.status-label.neutral{color:#77858d}.matrix-mark{font-size:.96rem;font-weight:700}.alert-positive .matrix-mark{color:#287453}.alert-attention .matrix-mark{color:#a34850}.bg-green{background:#e1f0e7!important}.bg-red{background:#f6e5e7!important}
+.export-zone.export-bar{position:sticky;top:12px;bottom:12px;z-index:5;gap:12px;margin:0 0 26px;padding:12px 14px;border:1px solid #fff;border-radius:14px;background:#f4f9fbf2;box-shadow:0 10px 30px #203d5033;backdrop-filter:blur(14px)}.export-name{flex:1;display:flex;align-items:center;gap:10px;min-width:0;margin:0;font-size:.82rem;font-weight:650}.export-name span{white-space:nowrap}.export-bar .export-name input{flex:1;width:auto;min-width:0;max-width:360px;font-weight:650}.export-bar button{width:auto;white-space:nowrap;margin:0}
+@media(max-width:780px){.export-zone.export-bar{flex-wrap:wrap;gap:8px;padding:10px}.export-name{flex-basis:100%}.export-bar button{flex:1;padding-left:8px;padding-right:8px}}
 .export-zone .btn-secondary{white-space:nowrap}.card .btn-success,.card .btn-primary,.card .btn-pdf{justify-content:center}.manual-card{border:1px solid #ffffffed!important}
 @media(max-width:1050px){.sidebar{flex-basis:270px;width:270px}.config-collapsed .sidebar{flex-basis:48px;width:48px}}
 @media(max-width:780px){.main-layout,.main-layout.config-collapsed{flex-direction:column;gap:12px}.sidebar,.config-collapsed .sidebar{width:100%;flex-basis:auto;position:relative;min-height:44px;padding:12px 14px}.config-toggle{right:10px;top:8px;width:31px;height:31px}.config-body{max-height:none;overflow:visible}.config-rail{flex-direction:row;padding:0;gap:10px;min-height:22px}.config-rail:after{content:'Configuration IA';font-size:.83rem;font-weight:600}.analysis-toolbar{flex-wrap:wrap;gap:10px}.analyze-action{flex:1}.appreciation-editor{grid-template-columns:minmax(0,1fr) 92px}.copy-action{font-size:.73rem}}

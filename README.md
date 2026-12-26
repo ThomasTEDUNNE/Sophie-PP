@@ -1,4 +1,4 @@
-# SOPHIE PP — 0.3.9 Glass
+# SOPHIE PP — 0.3.10 Glass
 
 Nouvelle référence : App.vue et main.ts fournis par l'auteur le 4 décembre 2026. La version Vue/Vite remplace la migration du Python. L'ancienne version reste dans l'historique Git.
 
